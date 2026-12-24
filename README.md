@@ -19,6 +19,13 @@ RTS histórico original com simulação em **Rust (WebAssembly)** e apresentaç�
 Requisitos: Rust (edition 2024) com o alvo WebAssembly (`rustup target add wasm32-unknown-unknown`) e Node.js 22+.
 
 ```bash
+./run.sh            # modo dev, com hot reload
+./run.sh release    # build de produção
+```
+
+O script instala as dependências do npm quando preciso. Os comandos por trás dele, e os demais:
+
+```bash
 cd web
 npm install
 
