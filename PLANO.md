@@ -1,6 +1,6 @@
 # Rise of Empires — plano de implementação
 
-Atualizado em 2026-11-22.
+Atualizado em 2026-12-24.
 
 RTS histórico original, inspirado nos clássicos do gênero (fronteiras nacionais, cidades como
 âncora da economia, eras, atrito em território inimigo, maravilhas). Não é um clone de nenhum
@@ -10,7 +10,7 @@ jogo existente: nome, nações, unidades, arte, interface e mapas são próprios
 
 | Tema | Decisão |
 |------|---------|
-| Linguagem / engine | Rust + Bevy 0.20 |
+| Linguagem / engine | Simulação em Rust (WebAssembly); apresentação em TypeScript + Three.js, com Vite e Electron |
 | Visual | Low-poly com câmera isométrica de ângulo fixo (tiles 2:1), sensação de RTS clássico |
 | Arte | Toda feita por nós: texturas procedurais em código, modelos por script/malha gerada, ícones em SVG |
 | Nações | Civilizações históricas reais, com bônus e unidades de desenho próprio |
@@ -20,7 +20,7 @@ jogo existente: nome, nações, unidades, arte, interface e mapas são próprios
 
 ## Estado atual
 
-**Fases 0 a 10 concluídas.** `cargo run` abre no Menu Principal interativo com escolha de
+**Fases 0 a 10 concluídas.** `npm run app` (em `web/`) abre no Menu Principal interativo com escolha de
 civilização, oponente, dificuldade da IA (`Passiva`, `Facil`, `Normal`, `Dificil`), semente do mapa,
 carregamento de saves, **Campanha de Conquista em mapa estratégico (8 províncias)** e **Multiplayer
 Lockstep 1v1 via TCP**, além de partidas completas contra IA determinística com unidades terrestres,
@@ -29,7 +29,7 @@ e save/load determinístico em RON.
 
 - `data/` — definições em RON (`units.ron`, `buildings.ron`, `techs.ron`, `nations.ron`), incluindo
   `dock` (Estaleiro costeiro), `airfield` (Aeródromo), `galley`, `warship` e `airship`/Biplano.
-- `crates/sim` — simulação 100% determinística, sem Bevy e sem `f32`:
+- `crates/sim` — simulação 100% determinística, sem `f32`:
   - `map.rs` — geração procedural em ponto fixo (`TerrainType`, `heightAt`, passabilidade);
   - `data.rs` — carregamento dos arquivos RON (com fallback embutido para testes e pacotes);
   - `pathfinding.rs` — *flow fields* por domínio (`Land`, `Naval`, `Air`) com cache determinístico e
@@ -48,25 +48,23 @@ e save/load determinístico em RON.
     captura de cidades, atrito, 4 eras, 12 pesquisas, 5 civilizações, 5 maravilhas e domínios
     terrestre/naval/aéreo.
   - **28 testes passando** (`cargo test --workspace`).
-- `crates/render` — câmera isométrica (`camera.rs`), terreno + água + árvores/rochas + overlay
-  dinâmico de fronteiras e névoa de guerra (`terrain.rs`), modelos low-poly procedurais que evoluem
-  por era + unidades únicas + 5 maravilhas + navios (`galley`/`warship`), aeronaves
-  (`Dirigivel`/`Biplano`), `dock` e `airfield` (`models.rs`), unidades com animações de trabalho,
-  flutuação naval/aérea com sombra no chão, partículas, anéis, barras de vida e projéteis (`units.rs`),
-  construções com andaimes e barras (`buildings.rs`), seleção por clique/caixa (incluindo unidades aéreas),
-  ordens contextuais e prévia fantasma (`input.rs`), e minimapa interativo (`minimap.rs`).
-- `crates/game` — menu principal, lobby multiplayer e pausa (`menu.rs`), mapa estratégico interativo
-  da campanha (`campaign_ui.rs`), driver de rede lockstep em `FixedUpdate` (`netplay.rs`), HUD
-  completa com ícones pixel-art, tooltips e badge de lockstep (`hud.rs`, `icons.rs`), síntese
-  procedural de áudio WAV via PipeWire/ALSA (`audio.rs`) e executável (`main.rs`).
+- `crates/wasm` — ponte WebAssembly: pedidos e `Command`s em JSON (`lib.rs`), estado para desenhar
+  (`view.rs`) e lockstep sem transporte, compatível com `net.rs` (`lockstep.rs`).
+- `web/src` — cliente TypeScript + Three.js: estado e conversa com a simulação (`game.ts`), terreno,
+  água, fronteiras e névoa (`terrain.ts`), modelos low-poly (`models.ts`, `lowpoly.ts`), unidades e
+  construções (`units.ts`, `buildings.ts`), câmera e entrada (`camera.ts`, `input.ts`), interface
+  (`hud.ts`, `menu.ts`, `minimap.ts`, `icons.ts`) e som sintetizado em WebAudio (`audio.ts`).
+- `web/electron` — janela, saves em disco e TCP do multiplayer.
+- `web/vite.config.js` + `web/rules.js` — hot reload: mudanças em TypeScript trocam os módulos; mudanças
+  em Rust ou RON recompilam o WebAssembly e recarregam a partida nas regras novas.
 
 Atalhos e variáveis úteis:
 - `F5` / `F9`: Salvar / Carregar rápido (`quicksave.ron`); `F10` ou `Esc`: Menu de Pausa;
 - `T`: Pesquisas & Eras; `W`: Maravilhas; `F`: Névoa de Guerra; `M`: Mudo/Som; `G`: Formação; `H`/`E`: Capital/Inimigo;
-- `ROE_QUICKSTART=1 ROE_NATION=roma ROE_ENEMY=grecia ROE_AI=normal ROE_SEED=42 cargo run`
-- `ROE_CAMPAIGN=1 cargo run` (abre direto no Mapa da Campanha de Conquista)
-- `ROE_JOIN=192.168.1.10:7878 cargo run` (define endereço padrão para conectar em Multiplayer LAN)
-- `ROE_SCREENSHOT=arquivo.png cargo run` salva um quadro e encerra.
+- `ROE_QUICKSTART=1 ROE_NATION=roma ROE_ENEMY=grecia ROE_AI=normal ROE_SEED=42 npm run app`
+- `ROE_CAMPAIGN=1 npm run app` (abre direto no Mapa da Campanha de Conquista)
+- `ROE_JOIN=192.168.1.10:7878 npm run app` (define endereço padrão para conectar em Multiplayer LAN)
+- `ROE_SCREENSHOT=arquivo.png npm run app` salva um quadro e encerra.
 
 ### Pendências acumuladas
 

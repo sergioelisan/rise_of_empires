@@ -2650,6 +2650,16 @@ impl Hasher for Fnv1a {
             self.0 = (self.0 ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
         }
     }
+
+    // `usize`/`isize` (tamanhos e discriminantes de enum) têm 4 bytes no WebAssembly e 8 no
+    // nativo; sempre 64 bits aqui para o checksum ser igual nas duas plataformas.
+    fn write_usize(&mut self, value: usize) {
+        self.write(&(value as u64).to_le_bytes());
+    }
+
+    fn write_isize(&mut self, value: isize) {
+        self.write(&(value as i64).to_le_bytes());
+    }
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 # Rise of Empires
 
-RTS histórico original em **Rust + Bevy 0.20**, inspirado nos clássicos do gênero (fronteiras nacionais, cidades como âncora da economia, eras históricas, atrito em território inimigo e maravilhas). Toda a arte (texturas procedurais, modelos low-poly, ícones pixel-art 24×24 e efeitos sonoros WAV) é gerada em código, e a simulação é 100% determinística em ponto fixo (`I32F32`).
+RTS histórico original com simulação em **Rust (WebAssembly)** e apresentação em **Three.js**, inspirado nos clássicos do gênero (fronteiras nacionais, cidades como âncora da economia, eras históricas, atrito em território inimigo e maravilhas). Toda a arte (texturas procedurais, modelos low-poly, ícones pixel-art 24×24 e efeitos sonoros WAV) é gerada em código, e a simulação é 100% determinística em ponto fixo (`I32F32`).
 
 ## Funcionalidades implementadas
 
@@ -16,23 +16,46 @@ RTS histórico original em **Rust + Bevy 0.20**, inspirado nos clássicos do gê
 
 ## Como executar
 
-Requisitos: Rust (edition 2024) e suporte a Vulkan/GPU. No Linux, os efeitos sonoros usam `pw-play` (PipeWire) ou `aplay` quando disponíveis.
+Requisitos: Rust (edition 2024) com o alvo WebAssembly (`rustup target add wasm32-unknown-unknown`) e Node.js 22+.
 
 ```bash
-# Abrir o jogo (Menu Principal)
-cargo run
+cd web
+npm install
 
-# Entrar direto no Mapa da Campanha de Conquista
-ROE_CAMPAIGN=1 cargo run
+npm run app        # janela do Electron com hot reload
+npm run dev        # o mesmo no navegador, em http://localhost:5173 (sem multiplayer)
+npm start          # build de produção na janela do Electron
+npm run package    # gera web/release/rise-of-empires_<versão>_amd64.deb
+```
 
-# Entrar direto em uma partida personalizada
-ROE_QUICKSTART=1 ROE_NATION=roma ROE_ENEMY=grecia ROE_AI=normal ROE_SEED=42 cargo run
+Com o jogo aberto, salve qualquer arquivo e a partida continua de onde estava:
 
-# Conectar a um host LAN especificando IP:porta
-ROE_JOIN=192.168.1.10:7878 cargo run
+| O que mudou | O que acontece |
+|-------------|----------------|
+| `web/src/**` (visual, HUD, menus) | O Vite troca os módulos na hora |
+| `crates/sim`, `crates/wasm`, `data/*.ron` (regras) | O cargo recompila, e a partida é salva e recarregada nas regras novas |
 
-# Rodar todos os testes automatizados da simulação determinística
-cargo test --workspace
+Se uma regra nova for incompatível com a partida em andamento, o jogo avisa e começa outra. Uma sessão multiplayer é encerrada quando as regras mudam. No console de desenvolvimento, `game` dá acesso ao estado do cliente.
+
+As variáveis de ambiente valem no Electron. No navegador, passe as mesmas chaves na URL (`?ROE_QUICKSTART=1&ROE_SEED=42`):
+
+```bash
+# Entrar direto em uma partida
+ROE_QUICKSTART=1 ROE_NATION=roma ROE_ENEMY=grecia ROE_AI=normal ROE_SEED=42 npm run app
+
+# Entrar direto na campanha
+ROE_CAMPAIGN=1 npm run app
+
+# Preencher o endereço do anfitrião no menu
+ROE_JOIN=192.168.1.10:7878 npm run app
+```
+
+Testes:
+
+```bash
+cargo test -p roeSim -p roeWasm    # simulação e ponte, em Rust nativo
+cd web && npm test                 # checksums do WebAssembly iguais aos nativos
+cd web && npm run typecheck
 ```
 
 ## Controles principais
@@ -52,9 +75,10 @@ cargo test --workspace
 
 ## Arquitetura do workspace
 
-- `crates/sim` (`roeSim`) — núcleo 100% determinístico (sem Bevy, sem `f32`/`f64`, sem iteração de `HashMap`), guiado exclusivamente por `Command`s com `checksum()` para validação de determinismo e save/load bit-a-bit.
-- `crates/render` (`roeRender`) — apresentação 3D Bevy, câmera isométrica 2:1, malhas low-poly procedurais, terreno, fronteiras/névoa, minimapa interativo e entrada.
-- `crates/game` (`roeGame`) — executável, menus, HUD com ícones/tooltips e síntese procedural de áudio.
+- `crates/sim` (`roeSim`) — núcleo 100% determinístico (sem `f32`/`f64`, sem iteração de `HashMap`), guiado exclusivamente por `Command`s com `checksum()` para validação de determinismo e save/load bit-a-bit.
+- `crates/wasm` (`roeWasm`) — ponte WebAssembly: recebe `Command`s e pedidos em JSON, devolve o estado para desenhar e conduz o lockstep sem saber de rede.
+- `web/src` — cliente TypeScript. `game.ts` guarda o estado e fala com a simulação; `terrain`, `units`, `buildings` e `models` desenham; `input`, `hud`, `menu` e `minimap` são a interface.
+- `web/electron` — janela, saves em disco e conexão TCP do multiplayer.
 - `data/` — definições de unidades, construções, tecnologias, eras, civilizações e maravilhas em RON.
 
 ## Licença

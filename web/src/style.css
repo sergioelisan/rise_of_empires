@@ -1,0 +1,126 @@
+:root {
+  --panel: rgb(20 26 36 / 0.92);
+  --gold: rgb(194 161 77 / 0.8);
+  --button: rgb(41 51 69 / 0.96);
+  --hover: rgb(64 79 107 / 0.98);
+  --primary: rgb(46 107 66 / 0.98);
+  --title: #f5d66b;
+  color-scheme: dark;
+  font: 12.5px/1.35 system-ui, "Noto Sans", sans-serif;
+  color: #ebf0fa;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; height: 100vh; overflow: hidden; background: #1c2938; user-select: none; }
+.world { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.ui { position: fixed; inset: 0; pointer-events: none; }
+.ui > * { pointer-events: auto; }
+.ui h1, .ui h2, .ui h3, .ui p { margin: 0; }
+.gold { color: #f2db94; }
+.good { color: #73e68c; }
+
+button {
+  display: flex; align-items: center; gap: 5px; padding: 4px 7px;
+  font: inherit; font-size: 11.5px; color: #f2f2f5; text-align: left; white-space: pre-line;
+  background: var(--button); border: 1px solid var(--gold); border-radius: 0; cursor: pointer;
+}
+button:hover { background: var(--hover); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--title); outline-offset: 1px; }
+button:active, button.active { background: #33704a; }
+button.primary { background: var(--primary); }
+button.primary:hover { background: #38854f; }
+button[aria-disabled="true"] {
+  background: rgb(31 33 41 / 0.78); color: #9e8f8f; border-color: rgb(115 89 89 / 0.55); cursor: default;
+}
+img { width: 18px; height: 18px; flex: none; image-rendering: pixelated; }
+.buttons { display: flex; flex-wrap: wrap; gap: 5px; }
+
+.hud-top, .hud-bottom { position: absolute; left: 0; right: 0; background: var(--panel); }
+.hud-top { top: 0; padding: 6px 10px; border-bottom: 1.5px solid var(--gold); display: grid; gap: 5px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 6px 16px; }
+.row.resources { justify-content: flex-start; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.info { color: #f2e6b8; white-space: pre-wrap; }
+.hud-top .buttons { flex: none; }
+.pill { display: flex; align-items: center; gap: 5px; }
+.hud-bottom {
+  bottom: 0; min-height: 84px; padding: 7px 10px; border-top: 1.5px solid var(--gold);
+  display: flex; justify-content: space-between; gap: 12px;
+}
+.selection { flex: 0 0 min(370px, 32%); font-size: 12px; white-space: pre-wrap; }
+.actions { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; align-content: flex-start; }
+
+.minimap {
+  position: absolute; left: 10px; bottom: 96px; width: 172px; height: 172px; touch-action: none;
+  border: 2px solid rgb(194 161 77 / 0.88); background: #0d0f17;
+}
+.drawer {
+  position: absolute; top: 70px; right: 10px; width: 380px; max-height: calc(100vh - 170px); overflow-y: auto;
+  display: grid; gap: 6px; padding: 10px; background: var(--panel); border: 1.5px solid var(--gold);
+}
+.drawer h2 { font-size: 14px; color: var(--title); }
+.drawer h3 { font-size: 12px; font-weight: 600; color: #bfd1eb; }
+.tip {
+  position: absolute; right: 12px; bottom: 104px; width: 360px; padding: 10px; pointer-events: none;
+  background: rgb(15 20 31 / 0.96); border: 1.5px solid rgb(224 189 87 / 0.92); white-space: pre-line;
+}
+.tip strong { font-size: 14px; color: #fadb70; }
+.toast {
+  position: absolute; top: 72px; left: 16px; max-width: 60vw; padding: 6px 12px; font-size: 14px; color: #faeb9e;
+  background: rgb(20 28 41 / 0.92); border: 1.5px solid var(--gold); pointer-events: none; z-index: 2;
+}
+.messages { position: absolute; top: 112px; left: 16px; display: grid; gap: 8px; justify-items: start; }
+.victory {
+  padding: 8px 14px; font-size: 22px; color: #ffe057; background: rgb(26 36 26 / 0.94); border: 2px solid var(--gold);
+}
+.messages button { padding: 10px 16px; font-size: 15px; }
+.selection-box {
+  position: absolute; pointer-events: none; border: 1.5px solid #4df280; background: rgb(51 217 102 / 0.14);
+}
+
+.menu {
+  position: absolute; inset: 0; display: grid; place-items: center; overflow: auto; background: rgb(10 13 20 / 0.72);
+}
+.card {
+  width: min(500px, 94vw); display: grid; gap: 9px; padding: 22px; margin: 12px;
+  background: rgb(20 26 38 / 0.96); border: 2px solid rgb(209 173 77 / 0.9);
+}
+.card h1 { font-size: 28px; line-height: 1.1; color: var(--title); }
+.card p { color: #c2ccdb; }
+.card p.gold { color: #e0dbb8; }
+.card p.status { font-size: 14px; color: #dbf0fa; }
+.card button { justify-content: center; padding: 9px 12px; font-size: 14px; }
+.card .net { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; }
+input {
+  min-width: 0; padding: 9px 10px; font: inherit; color: inherit; background: #0d1119; border: 1px solid var(--gold);
+}
+.campaign {
+  width: 100%; height: 100%; min-height: 620px; padding: 18px; display: grid; grid-template-rows: auto 1fr auto;
+  gap: 12px; background: #0d1421;
+}
+.campaign > header, .campaign > footer {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px;
+  background: #141c2b; border: 1.5px solid var(--gold);
+}
+.campaign h1 { font-size: 22px; color: var(--title); }
+.campaign header button { padding: 7px 11px; font-size: 12.5px; }
+.campaign > footer { font-size: 13px; color: #f0e0a8; }
+.campaign section { position: relative; overflow: hidden; background: #142940; border: 2px solid var(--gold); }
+.campaign section > p { position: absolute; top: 10px; left: 14px; color: rgb(153 184 214 / 0.75); }
+.province {
+  position: absolute; width: 198px; padding: 9px; display: grid; gap: 3px; font-size: 11px; line-height: 1.3;
+  border: 1.5px solid;
+}
+.province strong { font-size: 13px; }
+.province small { color: #b3c7db; }
+.province.owned { background: #245c38; border-color: #52db70; }
+.province.owned strong { color: #adfab8; }
+.province.invadable { background: #753324; border: 2.5px solid #fabd47; }
+.province.invadable:hover { background: #a3472e; }
+.province.invadable strong { color: #ffe070; }
+.province.locked { background: #242b38; border-color: rgb(107 117 138 / 0.65); }
+.fatal { position: fixed; inset: auto 0 50%; padding: 24px; text-align: center; white-space: pre-wrap; color: #ffb4a8; }
+
+@media (max-width: 1200px) {
+  .hud-top .row:first-child { flex-wrap: wrap; }
+  .drawer { top: 104px; }
+}

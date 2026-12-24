@@ -1,0 +1,60 @@
+{
+  "name": "rise-of-empires",
+  "productName": "Rise of Empires",
+  "version": "0.3.0",
+  "description": "RTS histórico: simulação determinística em Rust (WebAssembly) com apresentação em Three.js",
+  "author": "Sergio Lisan <sergiolisan@gmail.com>",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "app": "node electron/dev.mjs",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build",
+    "start": "npm run build && electron . --no-sandbox",
+    "test": "node --test \"test/*.test.mjs\"",
+    "package": "npm run build && electron-builder --linux deb --publish never"
+  },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  },
+  "build": {
+    "appId": "br.unitedgamers.riseofempires",
+    "productName": "Rise of Empires",
+    "files": [
+      "dist",
+      "electron/main.cjs",
+      "electron/preload.cjs"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "electronLanguages": [
+      "pt-BR",
+      "en-US"
+    ],
+    "linux": {
+      "executableName": "rise-of-empires",
+      "icon": "../packaging/rise-of-empires.svg",
+      "category": "Game",
+      "synopsis": "RTS histórico com simulação determinística",
+      "desktop": {
+        "entry": {
+          "Keywords": "rts;strategy;history;empires;"
+        }
+      }
+    },
+    "deb": {
+      "packageName": "rise-of-empires",
+      "artifactName": "rise-of-empires_${version}_${arch}.deb"
+    }
+  },
+  "homepage": "https://github.com/sergioelisan/rise_of_empires"
+}
