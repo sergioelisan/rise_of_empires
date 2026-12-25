@@ -227,10 +227,20 @@ function propsGeometry(game: Game): THREE.BufferGeometry {
   return b.build();
 }
 
-/** Fronteiras nacionais e véu da névoa de guerra. */
-function paintOverlay(game: Game, data: Uint8Array): void {
+/** Cor do alcance da cidade selecionada. */
+const CITY_RANGE: Rgb = [255, 228, 140];
+
+/**
+ * Fronteiras nacionais, véu da névoa de guerra e alcance da cidade selecionada. `painted` guarda o que
+ * cada tile mostra: a névoa muda várias vezes por segundo, mas em poucos tiles.
+ */
+function paintOverlay(game: Game, data: Uint8Array, painted: Int32Array): void {
   const { width: w, height: h } = game.map;
   const n = OVERLAY_PIXELS;
+  const city = game.selectedCity;
+  // A mesma conta da simulação (`cityRange`): distância em tiles até o centro.
+  const inCity = (x: number, y: number) =>
+    city !== undefined && (x - city.tile[0]) ** 2 + (y - city.tile[1]) ** 2 <= city.range ** 2;
   const colors = new Map(
     game.snap.players.map((p) => [p.id, game.playerNation(p.id)?.primaryColorRgb ?? [220, 56, 56]]),
   );
@@ -243,6 +253,15 @@ function paintOverlay(game: Game, data: Uint8Array): void {
       const [left, right, above, below] = [
         differs(tx - 1, ty), differs(tx + 1, ty), differs(tx, ty - 1), differs(tx, ty + 1),
       ];
+      const inside = fog !== FOG.unexplored && inCity(tx, ty);
+      const [cityLeft, cityRight, cityAbove, cityBelow] = [
+        !inCity(tx - 1, ty), !inCity(tx + 1, ty), !inCity(tx, ty - 1), !inCity(tx, ty + 1),
+      ].map((outside) => inside && outside);
+      const flags = [left, right, above, below, inside, cityLeft, cityRight, cityAbove, cityBelow]
+        .reduce((bits, flag) => bits * 2 + Number(flag), 0);
+      const look = 1 + flags + 512 * (fog + 4 * owner);
+      if (painted[ty * w + tx] === look) continue;
+      painted[ty * w + tx] = look;
       const color = colors.get(owner) ?? [0, 0, 0];
       for (let sy = 0; sy < n; sy++) {
         for (let sx = 0; sx < n; sx++) {
@@ -256,6 +275,14 @@ function paintOverlay(game: Game, data: Uint8Array): void {
             const out = veil + alpha * (1 - veil);
             const blend = (c: number, dark: number) => (dark * veil + c * alpha * (1 - veil)) / out;
             [r, g, b, alpha] = [blend(r, 10), blend(g, 15), blend(b, 23), out];
+          }
+          if (inside) {
+            const rim = (sx === 0 && cityLeft) || (sx === n - 1 && cityRight)
+              || (sy === 0 && cityAbove) || (sy === n - 1 && cityBelow);
+            const top = rim ? 0.9 : 0.26;
+            const out = top + alpha * (1 - top);
+            [r, g, b] = mix([r, g, b], CITY_RANGE, top / out);
+            alpha = out;
           }
           const i = ((ty * n + sy) * w * n + tx * n + sx) * 4;
           data[i] = r;
@@ -271,6 +298,7 @@ function paintOverlay(game: Game, data: Uint8Array): void {
 export function createTerrain(game: Game, scene: THREE.Scene) {
   let root: THREE.Group | null = null;
   let overlay: THREE.DataTexture;
+  let painted: Int32Array;
   let worldId = -1;
   let overlayKey = "";
 
@@ -285,6 +313,7 @@ export function createTerrain(game: Game, scene: THREE.Scene) {
     const { width, height } = game.map;
     const [w, h] = [width * OVERLAY_PIXELS, height * OVERLAY_PIXELS];
     overlay = colorTexture(new Uint8Array(w * h * 4), w, h);
+    painted = new Int32Array(width * height);
     const veil = new THREE.Mesh(
       terrainGeometry(game, 0.04),
       new THREE.MeshBasicMaterial({ map: overlay, transparent: true, depthWrite: false }),
@@ -315,7 +344,7 @@ export function createTerrain(game: Game, scene: THREE.Scene) {
       }
       if (overlayKey !== game.overlayKey) {
         overlayKey = game.overlayKey;
-        paintOverlay(game, overlay.image.data as Uint8Array);
+        paintOverlay(game, overlay.image.data as Uint8Array, painted);
         overlay.needsUpdate = true;
       }
     },

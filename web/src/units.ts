@@ -1,7 +1,7 @@
 import * as THREE from "three";
+import { buildUnitMesh } from "./army";
 import { type Game } from "./game";
 import { lowPolyMaterial } from "./lowpoly";
-import { buildUnitMesh } from "./models";
 import { disposeTree, playerColors } from "./terrain";
 import type { Unit } from "./types";
 
@@ -27,6 +27,8 @@ export function unitHeights(game: Game, unit: Unit, x: number, z: number): [numb
   const ground = Math.max(terrain, 0.02);
   return [unit.domain === "Air" ? ground + 3.4 : ground, ground];
 }
+
+const studyOf = ({ work }: Unit) => (work === "Teaching" || work === "Learning" ? work : undefined);
 
 /** Pose procedural: marcha, trabalho, ataque, ondas e voo. */
 function pose(unit: Unit, time: number) {
@@ -82,6 +84,17 @@ function pose(unit: Unit, time: number) {
       p.lift = s * 0.055;
       break;
     }
+    case "Teaching":
+      // Gesticula e percorre a turma com o olhar
+      p.yaw = wave(1.3) * 0.32;
+      p.tilt = 0.04 + 0.07 * Math.max(0, wave(3.4));
+      p.lift = Math.abs(wave(2.6)) * 0.02;
+      break;
+    case "Learning":
+      // Alterna entre ler e olhar para quem leciona
+      p.tilt = 0.09 + 0.1 * wave(1.1);
+      p.yaw = wave(0.7) * 0.12;
+      break;
     case "Working":
       p.tilt = 0.08 + 0.1 * wave(4.5);
       p.yaw = wave(2.2) * 0.18;
@@ -124,7 +137,10 @@ export function createUnits(game: Game, scene: THREE.Scene) {
     let geometry = meshes.get(key);
     if (!geometry) {
       const [primary, accent] = playerColors(game, unit.owner);
-      geometry = buildUnitMesh(unit.class, unit.kind, unit.tier, primary, accent);
+      const nation = game.player(unit.owner)?.nation ?? "";
+      geometry = buildUnitMesh({
+        unitClass: unit.class, kind: unit.kind, nation, tier: unit.tier, primary, accent, study: studyOf(unit),
+      });
       meshes.set(key, geometry);
     }
     return geometry;
@@ -140,7 +156,7 @@ export function createUnits(game: Game, scene: THREE.Scene) {
       lastEventTick = lastParticleTick = game.snap.tick;
     }
     for (const unit of game.snap.units) {
-      const meshKey = `${unit.kind}:${unit.owner}:${unit.tier}`;
+      const meshKey = `${unit.kind}:${unit.owner}:${unit.tier}:${studyOf(unit) ?? ""}`;
       let view = views.get(unit.id);
       if (!view) {
         const mesh = (shape: THREE.BufferGeometry, look: THREE.Material) => {
@@ -226,7 +242,7 @@ export function createUnits(game: Game, scene: THREE.Scene) {
     if (tick < lastParticleTick + 9) return;
     lastParticleTick = tick;
     for (const unit of units) {
-      if (unit.work === "None" || unit.work === "Working" || !canSee(unit)) continue;
+      if (unit.work === "None" || unit.work === "Working" || studyOf(unit) || !canSee(unit)) continue;
       const kind = unit.work === "Chopping" ? "wood" : unit.work === "Mining" || unit.work === "Building" ? "stone" : "wheat";
       for (let k = 0; k < 2; k++) {
         const angle = (((tick + unit.id * 31 + k * 97) % 360) * Math.PI) / 180;

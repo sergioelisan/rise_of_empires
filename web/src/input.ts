@@ -26,8 +26,15 @@ export function trackKeys(signal: AbortSignal): Keys {
 
 export function bindHotkeys(game: Game, signal: AbortSignal): void {
   addEventListener("keydown", (e) => {
-    if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
-    if (e.target instanceof HTMLInputElement) return;
+    if (e.repeat || e.altKey || e.target instanceof HTMLInputElement) return;
+    const digit = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
+    if (digit && game.mode === "playing") {
+      if (e.ctrlKey || e.metaKey) game.saveGroup(Number(digit[1]));
+      else game.selectGroup(Number(digit[1]));
+      e.preventDefault();
+      return;
+    }
+    if (e.ctrlKey || e.metaKey) return;
     const inMatch = game.mode === "playing" || game.mode === "paused";
     const click = () => game.playSound("click");
     switch (e.code) {
@@ -52,14 +59,15 @@ export function bindHotkeys(game: Game, signal: AbortSignal): void {
       default:
         if (game.mode !== "playing") return;
         if (e.code === "KeyF") game.showFog = !game.showFog;
+        else if (e.code === "Delete") game.demolishSelected();
         else if (e.code === "KeyG") {
           const order = ["Box", "Line", "Wedge"] as const;
           game.setFormation(order[(order.indexOf(game.formation) + 1) % 3]);
         } else if (e.code === "KeyH") game.focusCity(true);
         else if (e.code === "KeyE") game.focusCity(false);
         else if (e.code === "KeyT" || e.code === "KeyW") {
-          const drawer = e.code === "KeyT" ? "tech" : "wonders";
-          game.drawer = game.drawer === drawer ? null : drawer;
+          if (e.code === "KeyT") game.openLibrary();
+          else game.drawer = game.drawer ? null : "wonders";
           click();
         } else return;
     }
@@ -86,7 +94,7 @@ function onEscape(game: Game): void {
 
 export function createInput(
   game: Game, scene: THREE.Scene, camera: THREE.Camera, canvas: HTMLCanvasElement, ui: HTMLElement,
-  signal: AbortSignal,
+  signal: AbortSignal, pickBuilding: (ray: THREE.Raycaster) => number | undefined,
 ) {
   const flat = (color: string, opacity: number) =>
     new THREE.MeshBasicMaterial({ color, opacity, transparent: true, depthWrite: false });
@@ -176,38 +184,77 @@ export function createInput(
     return best?.unit;
   }
 
+  const pickRay = new THREE.Raycaster();
+  /** Construção sob o cursor: pelo modelo desenhado ou, no pátio e em volta dele, pela base. */
+  function buildingUnder(point: THREE.Vector2, ground: THREE.Vector3): Building | undefined {
+    pickRay.setFromCamera(new THREE.Vector2(
+      (point.x / canvas.clientWidth) * 2 - 1, 1 - (point.y / canvas.clientHeight) * 2,
+    ), camera);
+    const id = pickBuilding(pickRay);
+    return (id === undefined ? undefined : game.building(id)) ?? game.buildingAt(game.tileAt(ground.x, ground.z));
+  }
+
+  /** Unidade própria cujo corpo está bem embaixo do cursor. */
+  function unitUnder(point: THREE.Vector2): Unit | undefined {
+    let best: { unit: Unit; distance: number } | undefined;
+    for (const unit of game.snap.units) {
+      if (unit.owner !== game.localPlayer) continue;
+      const base = unit.domain === "Air" ? Math.max(game.heightAt(unit.x, unit.y), 0.02) + 3.4 : game.heightAt(unit.x, unit.y);
+      const feet = toScreen(unit.x, base, unit.y);
+      const body = toScreen(unit.x, base + 0.95, unit.y).sub(feet);
+      const along = clamp(point.clone().sub(feet).dot(body) / body.lengthSq(), 0, 1);
+      const distance = feet.addScaledVector(body, along).distanceTo(point) / body.length();
+      if (distance <= 0.28 && (!best || distance < best.distance)) best = { unit, distance };
+    }
+    return best?.unit;
+  }
+
+  /**
+   * O que um clique seleciona. Longe das construções basta clicar perto da unidade; sobre uma delas,
+   * só no corpo, senão quem trabalha ali dentro impediria de selecioná-la.
+   */
+  function ownTarget(point: THREE.Vector2): { unit?: Unit; building?: Building } {
+    const ground = groundAt(point);
+    const under = buildingUnder(point, ground);
+    const building = under?.owner === game.localPlayer ? under : undefined;
+    const unit = unitUnder(point)
+      ?? (building ? undefined : nearestUnit(ground, point, 1.2, (u) => u.owner === game.localPlayer));
+    return unit ? { unit } : { building };
+  }
+
   const visibleEnemy = (unit: Unit) => unit.owner !== game.localPlayer && game.isVisible(unit.x, unit.y);
   const needsWork = (b: Building) => !b.complete || b.hp < b.maxHp;
 
   /** Ataca o inimigo sob o cursor; devolve `false` se não houver nenhum. */
-  function attackAt(ground: THREE.Vector3, point: THREE.Vector2): boolean {
+  function attackAt(ground: THREE.Vector3, point: THREE.Vector2, queued: boolean): boolean {
     const order = { owner: game.localPlayer, units: [...game.selectedUnits] };
     const unit = nearestUnit(ground, point, 1.3, visibleEnemy);
     if (unit) {
-      game.issue({ AttackUnit: { ...order, target: unit.id } });
+      game.order({ AttackUnit: { ...order, target: unit.id } }, queued);
       mark(unit.x, unit.y, true);
       return true;
     }
     const b = game.buildingAt(game.tileAt(ground.x, ground.z));
     if (!b || b.owner === game.localPlayer) return false;
-    game.issue({ AttackBuilding: { ...order, target: b.id } });
+    game.order({ AttackBuilding: { ...order, target: b.id } }, queued);
     mark(b.tile[0] + b.footprint / 2, b.tile[1] + b.footprint / 2, true);
     return true;
   }
 
-  function runCommandMode(ground: THREE.Vector3, point: THREE.Vector2): void {
+  function runCommandMode(ground: THREE.Vector3, point: THREE.Vector2, shift: boolean): void {
+    const queued = shift && game.canQueue();
     const attack = game.commandMode === "attack";
     if (game.commandMode === "repair") {
       const b = game.buildingAt(game.tileAt(ground.x, ground.z));
       if (b && b.owner === game.localPlayer && needsWork(b)) {
-        game.issue({ RepairBuilding: { owner: game.localPlayer, builders: [...game.selectedUnits], target: b.id } });
+        game.order({ RepairBuilding: { owner: game.localPlayer, builders: [...game.selectedUnits], target: b.id } }, queued);
         mark(ground.x, ground.z);
       }
-    } else if (!attack || !attackAt(ground, point)) {
-      game.moveSelected(ground.x, ground.z);
+    } else if (!attack || !attackAt(ground, point, queued)) {
+      game.moveSelected(ground.x, ground.z, queued);
       mark(ground.x, ground.z, attack);
     }
-    game.commandMode = "default";
+    if (!queued) game.commandMode = "default";
     game.playSound("order");
   }
 
@@ -225,6 +272,7 @@ export function createInput(
     return { origin, footprint };
   }
 
+  /** Com `Shift`, a obra entra na fila dos construtores e o modo de construção continua. */
   function construct(keepPlacing: boolean): void {
     const spot = placement();
     if (!spot || !game.placing) return;
@@ -238,11 +286,11 @@ export function createInput(
       const distance = (u: Unit) => Math.hypot(u.x - x - 0.5, u.y - y - 0.5);
       builders = citizens.sort((a, b) => distance(a) - distance(b)).slice(0, 1);
     }
-    game.issue({
+    game.order({
       ConstructBuilding: {
         owner: game.localPlayer, builders: builders.map((u) => u.id), kind, tile: spot.origin, wonderId: wonder,
       },
-    });
+    }, keepPlacing);
     game.playSound("build");
     if (!keepPlacing) game.placing = null;
   }
@@ -266,25 +314,98 @@ export function createInput(
 
   // --- Seleção ---
 
-  function selectBox(a: THREE.Vector2, b: THREE.Vector2, add: boolean): void {
-    const min = a.clone().min(b);
-    const max = a.clone().max(b);
-    const inside = (p: THREE.Vector2) => p.x >= min.x && p.x <= max.x && p.y >= min.y && p.y <= max.y;
+  /** Centro do corpo da unidade na tela. */
+  function bodyOnScreen(u: Unit): THREE.Vector2 {
     const lift = { Land: 0.45, Naval: 0.55, Air: 3.6 };
-    const found = game.snap.units.filter((u) => {
-      if (u.owner !== game.localPlayer) return false;
-      const y = game.heightAt(u.x, u.y);
-      const base = u.domain === "Land" ? y : Math.max(y, 0.02);
-      return inside(toScreen(u.x, base + lift[u.domain], u.y)) || inside(toScreen(u.x, y + 0.25, u.y));
-    });
-    const ids = found.map((u) => u.id);
+    const y = game.heightAt(u.x, u.y);
+    return toScreen(u.x, (u.domain === "Land" ? y : Math.max(y, 0.02)) + lift[u.domain], u.y);
+  }
+
+  function selectUnits(units: Unit[], add: boolean): void {
+    const ids = units.map((u) => u.id);
     game.selectedUnits = add ? [...new Set([...game.selectedUnits, ...ids])] : ids;
     if (game.selectedUnits.length) game.selectedBuilding = null;
   }
 
+  function selectBox(a: THREE.Vector2, b: THREE.Vector2, add: boolean): void {
+    const min = a.clone().min(b);
+    const max = a.clone().max(b);
+    const inside = (p: THREE.Vector2) => p.x >= min.x && p.x <= max.x && p.y >= min.y && p.y <= max.y;
+    selectUnits(game.snap.units.filter((u) => u.owner === game.localPlayer &&
+      (inside(bodyOnScreen(u)) || inside(toScreen(u.x, game.heightAt(u.x, u.y) + 0.25, u.y)))), add);
+  }
+
+  /** Clique duplo: todas as unidades próprias do mesmo tipo à vista, fora as cobertas pelos painéis. */
+  function selectSimilar(point: THREE.Vector2, add: boolean): void {
+    const { unit } = ownTarget(point);
+    if (!unit) return;
+    selectUnits(game.snap.units.filter((u) =>
+      u.id === unit.id || (u.owner === game.localPlayer && u.kind === unit.kind && inView(u))), add);
+  }
+
+  /** À vista na tela, fora das partes cobertas pelos painéis. */
+  function inView(u: Unit): boolean {
+    const { x, y } = bodyOnScreen(u);
+    return document.elementFromPoint(x, y) === canvas;
+  }
+
+  // --- Teclas "." e ",": unidades ociosas ---
+
+  const isCitizen = (u: Unit) => u.class === "Citizen";
+  const isMilitary = (u: Unit) => !isCitizen(u);
+  /** Toque anterior em ",": quando foi e onde a câmera estava. */
+  let militaryTap = { time: -Infinity, x: 0, z: 0 };
+
+  /** Seleciona a próxima unidade parada, levando a câmera até ela se estiver fora da vista. */
+  function selectIdle(accept: (u: Unit) => boolean, missing: string): void {
+    const idle = game.snap.units.filter((u) => u.owner === game.localPlayer && u.idle && accept(u)).sort((a, b) => a.id - b.id);
+    if (!idle.length) return game.showToast(missing);
+    const current = game.selectedUnits.length === 1 ? game.selectedUnits[0] : -1;
+    const unit = idle.find((u) => u.id > current) ?? idle[0];
+    selectUnits([unit], false);
+    if (inView(unit)) return;
+    game.camera.x = unit.x;
+    game.camera.z = unit.y;
+  }
+
+  function selectIdleCitizen(): void {
+    game.placing = null;
+    game.commandMode = "default";
+    game.playSound("click");
+    selectIdle(isCitizen, "Nenhum cidadão ocioso.");
+  }
+
+  addEventListener("keydown", (e) => {
+    if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.target instanceof HTMLInputElement) return;
+    if (game.mode !== "playing" || (e.code !== "Period" && e.code !== "Comma")) return;
+    e.preventDefault();
+    if (e.code === "Period") return selectIdleCitizen();
+    game.placing = null;
+    game.commandMode = "default";
+    game.playSound("click");
+    if (e.timeStamp - militaryTap.time < 350) {
+      // O primeiro toque pode ter movido a câmera: vale o que estava à vista antes dele.
+      game.camera.x = militaryTap.x;
+      game.camera.z = militaryTap.z;
+      militaryTap.time = -Infinity;
+      pickArmy = true;
+      return;
+    }
+    militaryTap = { time: e.timeStamp, x: game.camera.x, z: game.camera.z };
+    selectIdle(isMilitary, "Nenhuma unidade militar ociosa.");
+  }, { signal });
+
+  /** Espera a câmera do quadro seguinte para saber quem está à vista. */
+  let pickArmy = false;
+  function selectVisibleArmy(): void {
+    pickArmy = false;
+    const army = game.snap.units.filter((u) => u.owner === game.localPlayer && isMilitary(u) && inView(u));
+    if (army.length) selectUnits(army, false);
+    else game.showToast("Nenhuma unidade militar à vista.");
+  }
+
   function selectAt(point: THREE.Vector2, add: boolean): void {
-    const ground = groundAt(point);
-    const unit = nearestUnit(ground, point, 1.2, (u) => u.owner === game.localPlayer);
+    const { unit, building: b } = ownTarget(point);
     if (unit) {
       game.selectedBuilding = null;
       const others = game.selectedUnits.filter((id) => id !== unit.id);
@@ -292,8 +413,7 @@ export function createInput(
       else game.selectedUnits = others.length < game.selectedUnits.length ? others : [...others, unit.id];
       return;
     }
-    const b = game.buildingAt(game.tileAt(ground.x, ground.z));
-    if (b?.owner === game.localPlayer) {
+    if (b) {
       game.selectedUnits = [];
       game.selectedBuilding = b.id;
     } else if (!add) {
@@ -304,16 +424,24 @@ export function createInput(
 
   // --- Botão direito: ordem conforme o que está sob o cursor ---
 
-  function contextOrder(point: THREE.Vector2): void {
+  function contextOrder(point: THREE.Vector2, shift: boolean): void {
     if (game.placing || game.commandMode !== "default") {
       game.placing = null;
       game.commandMode = "default";
       return;
     }
-    if (!game.selectedUnits.length) return;
+    if (!game.selectedUnits.length) {
+      if (!game.trainingBuilding) return;
+      const { x, z } = groundAt(point);
+      game.setRally(x, z);
+      game.playSound("order");
+      mark(x, z);
+      return;
+    }
     const ground = groundAt(point);
+    const queued = shift && game.canQueue();
     game.playSound("order");
-    if (attackAt(ground, point)) return;
+    if (attackAt(ground, point, queued)) return;
 
     const tile = game.tileAt(ground.x, ground.z);
     const hasCitizen = game.selectedUnits.some((id) => game.unit(id)?.class === "Citizen");
@@ -325,18 +453,18 @@ export function createInput(
         ? needsWork(b) || Boolean(produces)
         : terrain === TERRAIN.forest || terrain === TERRAIN.hill || terrain === TERRAIN.mountain;
       if (gatherable) {
-        game.issue({ GatherAt: { owner: game.localPlayer, units: [...game.selectedUnits], tile } });
+        game.order({ GatherAt: { owner: game.localPlayer, units: [...game.selectedUnits], tile } }, queued);
         mark(ground.x, ground.z);
         return;
       }
     }
-    game.moveSelected(ground.x, ground.z);
+    game.moveSelected(ground.x, ground.z, queued);
     mark(ground.x, ground.z);
   }
 
   // --- Eventos ---
 
-  const position = (e: PointerEvent) => new THREE.Vector2(e.offsetX, e.offsetY);
+  const position = (e: MouseEvent) => new THREE.Vector2(e.offsetX, e.offsetY);
   canvas.addEventListener("contextmenu", (e) => e.preventDefault(), { signal });
   canvas.addEventListener("pointerleave", () => (cursor = null), { signal });
   canvas.addEventListener("pointermove", (e) => (cursor = position(e)), { signal });
@@ -344,9 +472,9 @@ export function createInput(
     if (game.mode !== "playing") return;
     const point = (cursor = position(e));
     game.hoveredTile = tileUnder(point);
-    if (e.button === 2) contextOrder(point);
+    if (e.button === 2) contextOrder(point, e.shiftKey);
     if (e.button !== 0) return;
-    if (game.commandMode !== "default" && game.selectedUnits.length) runCommandMode(groundAt(point), point);
+    if (game.commandMode !== "default" && game.selectedUnits.length) runCommandMode(groundAt(point), point, e.shiftKey);
     else if (game.placing) construct(e.shiftKey);
     else {
       dragStart = point;
@@ -361,6 +489,9 @@ export function createInput(
     if (start.distanceTo(end) > 8) selectBox(start, end, e.shiftKey);
     else selectAt(end, e.shiftKey);
   }, { signal });
+  canvas.addEventListener("dblclick", (e) => {
+    if (game.mode === "playing" && !game.placing && game.commandMode === "default") selectSimilar(position(e), e.shiftKey);
+  }, { signal });
   canvas.addEventListener("pointercancel", () => (dragStart = null), { signal });
 
   function tileUnder(point: THREE.Vector2): Tile {
@@ -369,8 +500,10 @@ export function createInput(
   }
 
   return {
+    selectIdleCitizen,
     update(dt: number): void {
       if (game.mode !== "playing") dragStart = null;
+      if (pickArmy) selectVisibleArmy();
       game.hoveredTile = cursor ? tileUnder(cursor) : null;
       updateGhost();
       box.hidden = !(dragStart && cursor && dragStart.distanceTo(cursor) > 6);

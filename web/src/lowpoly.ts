@@ -27,6 +27,10 @@ export class LowPoly {
   private normals: number[] = [];
   private colors: number[] = [];
 
+  protected get vertexCount(): number {
+    return this.positions.length / 3;
+  }
+
   tri(a: V3, b: V3, c: V3, color: Rgb): void {
     const normal = b.clone().sub(a).cross(c.clone().sub(a)).normalize();
     for (const p of [a, b, c]) {

@@ -10,10 +10,11 @@ use crate::combat::{
 };
 use crate::command::{BuildingId, CityId, Command, PlayerId, UnitId};
 use crate::data::{
-    FormationKind, GameData, MovementDomain, NationDef, ResourceBundle, ResourceKind, TechEffect,
+    FormationKind, GameData, LIBRARY, MovementDomain, NationDef, ResourceBundle, ResourceKind, TechEffect,
     UnitClass, UnitDef,
 };
 use crate::map::{MapGrid, TerrainType};
+use crate::mapgen::capitalAnchors;
 use crate::math::{Fx, Vec2Fx, fxFromHundredths, fxSerde};
 use crate::pathfinding::{
     FlowFieldCache, computeFormationTargets, isDomainTilePassable, snapDomainWalkable, snapWalkable,
@@ -30,6 +31,8 @@ pub enum WorkAnim {
     Building,
     Market,
     Working,
+    Teaching,
+    Learning,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,11 +84,52 @@ pub struct Unit {
     pub workCycle: u32,
     /// Quando verdadeiro, o lenhador está levando madeira da floresta até a madeireira associada.
     pub returningToDropoff: bool,
+    /// Tarefas dadas com Shift, feitas em ordem depois da atual.
+    #[serde(default)]
+    pub tasks: Vec<Command>,
+    /// Tempo de trabalho que falta numa coleta vinda da fila antes de passar à próxima tarefa.
+    #[serde(default)]
+    pub taskGather: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Demolition {
+    pub remainingTicks: u32,
+    pub totalTicks: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrainOrder {
     pub unitKind: String,
+    pub remainingTicks: u32,
+    pub totalTicks: u32,
+}
+
+/// Até onde vai a fronteira do império, em % do alcance de cada cidade. A sobra além das cidades é o
+/// espaço para fundar as próximas sem amontoá-las.
+const EMPIRE_REACH_PCT: u32 = 125;
+
+/// Rendimento, em %, de quem trabalha numa mina ou madeireira fora do alcance das cidades, mas ainda
+/// no império, e fora do império.
+const OUTSIDE_CITY_PCT: i32 = 100 - 15;
+const OUTSIDE_EMPIRE_PCT: i32 = 100 - 33;
+
+/// Tarefas que um cidadão guarda na fila.
+const TASK_LIMIT: usize = 20;
+/// Quanto dura uma coleta com outra tarefa atrás dela.
+const TASK_GATHER_TICKS: u32 = 30 * TICKS_PER_SECOND;
+
+/// Unidades que uma construção aceita na fila de treino, contando a atual.
+const TRAIN_QUEUE_LIMIT: usize = 10;
+
+/// Pesquisas que uma Biblioteca aceita na fila, contando a atual.
+const RESEARCH_QUEUE_LIMIT: usize = 6;
+
+/// Pesquisa ou avanço de era em andamento numa Biblioteca.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResearchOrder {
+    /// Id da tecnologia ou da era.
+    pub id: String,
     pub remainingTicks: u32,
     pub totalTicks: u32,
 }
@@ -108,8 +152,19 @@ pub struct Building {
     #[serde(default)]
     pub workerSlots: u32,
     pub trainQueue: Vec<TrainOrder>,
+    /// Ponto de encontro das unidades treinadas aqui.
+    #[serde(default)]
+    pub rallyPoint: Option<Vec2Fx>,
+    #[serde(default)]
+    pub researchQueue: Vec<ResearchOrder>,
+    /// Demolição em curso; enquanto dura, treino e pesquisa ficam parados.
+    #[serde(default)]
+    pub demolition: Option<Demolition>,
     pub attackCooldown: u32,
     pub cityId: Option<CityId>,
+    /// Quem ergueu a construção, se ela foi conquistada: a arquitetura continua a do povo de origem.
+    #[serde(default)]
+    pub founder: Option<PlayerId>,
 }
 
 impl Building {
@@ -155,6 +210,9 @@ pub struct PlayerState {
     pub gatherRates: ResourceBundle,
     /// Limite de coleta por minuto (escala com cidades, Comércio e maravilhas).
     pub commerceCap: i32,
+    /// Limite de cada recurso: o geral mais o que Moinhos, Serrarias e Fundições acrescentam.
+    #[serde(default)]
+    pub resourceCaps: ResourceBundle,
     /// Acumuladores fracionários (em 1/60 de recurso) para converter taxa/min em inteiros sem perda.
     gatherAccum: ResourceBundle,
     pub researchedTechs: BTreeSet<String>,
@@ -176,6 +234,7 @@ impl PlayerState {
             resources: ResourceBundle::ZERO,
             gatherRates: ResourceBundle::ZERO,
             commerceCap: 90,
+            resourceCaps: ResourceBundle::ZERO,
             gatherAccum: ResourceBundle::ZERO,
             researchedTechs: BTreeSet::new(),
             wondersBuilt: Vec::new(),
@@ -196,6 +255,7 @@ impl PlayerState {
         bonus += data.age(self.age).map_or(0, |a| a.borderBonus);
         for techId in &self.researchedTechs {
             if let Some(t) = data.tech(techId) {
+                bonus += t.borderBonus;
                 if let TechEffect::BorderRadiusBonus(b) = t.effect {
                     bonus += b;
                 }
@@ -250,6 +310,22 @@ impl PlayerState {
         self.nation(data).map_or(0, |n| n.wonderCostDiscountPct).min(50)
     }
 
+    /// Bônus das técnicas do Moinho, da Serraria ou da Fundição para um recurso.
+    fn resourceTechPct(&self, data: &GameData, resource: ResourceKind) -> i32 {
+        self.researchedTechs
+            .iter()
+            .filter_map(|id| match data.tech(id)?.effect {
+                TechEffect::ResourceRatePct(r, pct) if r == resource => Some(pct),
+                _ => None,
+            })
+            .sum()
+    }
+
+    /// Pesquisas da Biblioteca já feitas: só elas contam para avançar de era.
+    pub fn libraryTechs(&self, data: &GameData) -> usize {
+        self.researchedTechs.iter().filter(|id| data.tech(id).is_some_and(|t| t.building == LIBRARY)).count()
+    }
+
     pub fn gatherBonusPct(&self, data: &GameData, resource: ResourceKind) -> i32 {
         let mut pct = 0;
         if let Some(n) = self.nation(data) {
@@ -266,6 +342,7 @@ impl PlayerState {
                 }
             }
         }
+        pct += self.resourceTechPct(data, resource);
         for wId in &self.wondersBuilt {
             if let Some(w) = data.wonder(wId) {
                 match resource {
@@ -481,24 +558,24 @@ impl SimWorld {
         };
 
         // Encontra locais passáveis espaçosos em quadrantes opostos para as duas capitais.
-        let p0Site = world.findSpaciousCapitalSite((w / 4, (h * 3) / 4));
-        let p1Site = world.findSpaciousCapitalSite(((w * 3) / 4, h / 4));
+        let [p0Site, p1Site] =
+            capitalAnchors(w, h).map(|anchor| world.findSpaciousCapitalSite(anchor));
 
         world.spawnCompletedBuilding(PlayerId(0), "city_center", p0Site, None);
         world.spawnCompletedBuilding(PlayerId(1), "city_center", p1Site, None);
         world.recomputeTerritory();
 
-        // Estruturas iniciais perto da capital do jogador 0 (Fazenda + Quartel).
+        // Estruturas iniciais perto da capital do jogador 0 (Fazenda + Biblioteca).
         let farm0 = world.findBuildSiteNear((p0Site.0 + 4, p0Site.1.saturating_sub(2)), 2);
         let farm0Id = world.spawnCompletedBuilding(PlayerId(0), "farm", farm0, None);
-        let barracks0 = world.findBuildSiteNear((p0Site.0.saturating_sub(3), p0Site.1 + 3), 2);
-        world.spawnCompletedBuilding(PlayerId(0), "barracks", barracks0, None);
+        let library0 = world.findBuildSiteNear((p0Site.0.saturating_sub(3), p0Site.1 + 3), 2);
+        world.spawnCompletedBuilding(PlayerId(0), LIBRARY, library0, None);
 
-        // Estruturas iniciais da capital inimiga (Fazenda + Quartel + Torre).
+        // Estruturas iniciais da capital inimiga (Fazenda + Biblioteca + Torre).
         let farm1 = world.findBuildSiteNear((p1Site.0.saturating_sub(4), p1Site.1 + 2), 2);
         let farm1Id = world.spawnCompletedBuilding(PlayerId(1), "farm", farm1, None);
-        let barracks1 = world.findBuildSiteNear((p1Site.0 + 4, p1Site.1), 2);
-        world.spawnCompletedBuilding(PlayerId(1), "barracks", barracks1, None);
+        let library1 = world.findBuildSiteNear((p1Site.0 + 4, p1Site.1), 2);
+        world.spawnCompletedBuilding(PlayerId(1), LIBRARY, library1, None);
         let tower1 = world.findBuildSiteNear((p1Site.0.saturating_sub(3), p1Site.1 + 4), 1);
         world.spawnCompletedBuilding(PlayerId(1), "tower", tower1, None);
 
@@ -530,18 +607,7 @@ impl SimWorld {
             }
         }
         // Pequena força inicial para explorar, testar formações e combate.
-        let escortKinds = ["infantry", "infantry", "archer", "cavalry"];
-        for (i, kind) in escortKinds.iter().enumerate() {
-            let spawn = snapWalkable(
-                &world.map,
-                &world.blockedTiles,
-                Vec2Fx::new(
-                    p0Center.x + Fx::from_num(i as i32 + 2),
-                    p0Center.y - Fx::from_num(3),
-                ),
-            );
-            world.spawnUnitInternal(PlayerId(0), kind, spawn);
-        }
+        world.spawnEscort(PlayerId(0), p0Center);
 
         // Cidadãos + guarnição defensiva passiva do Jogador 1.
         let p1Center = Vec2Fx::tileCenter(p1Site.0 + 1, p1Site.1 + 1);
@@ -564,21 +630,38 @@ impl SimWorld {
                 }
             }
         }
-        let enemyKinds = ["infantry", "infantry", "archer", "cavalry"];
-        for (i, kind) in enemyKinds.iter().enumerate() {
-            let spawn = snapWalkable(
-                &world.map,
-                &world.blockedTiles,
-                Vec2Fx::new(
-                    p1Center.x - Fx::from_num(i as i32 + 2),
-                    p1Center.y + Fx::from_num(3),
-                ),
-            );
-            world.spawnUnitInternal(PlayerId(1), kind, spawn);
-        }
+        world.spawnEscort(PlayerId(1), p1Center);
 
         world.refreshAllFog();
         world
+    }
+
+    /// Guarnição inicial, em fila na frente da capital, sem ninguém sobre as construções.
+    fn spawnEscort(&mut self, owner: PlayerId, center: Vec2Fx) {
+        for (i, kind) in ["infantry", "infantry", "archer", "cavalry"].into_iter().enumerate() {
+            let wanted = Vec2Fx::new(center.x + Fx::from_num(i as i32 - 1), center.y + Fx::from_num(5));
+            let spawn = self.openGroundNear(wanted);
+            self.spawnUnitInternal(owner, kind, spawn);
+        }
+    }
+
+    /// Centro do tile livre mais próximo de `pos`: pisável, sem construção (nem fazenda) e sem unidade.
+    fn openGroundNear(&self, pos: Vec2Fx) -> Vec2Fx {
+        let (cx, cy) = self.posToTile(pos);
+        let open = |tx: i32, ty: i32| {
+            tx >= 0 && ty >= 0 && {
+                let tile = (tx as u32, ty as u32);
+                self.isTileWalkable(tile.0, tile.1)
+                    && self.buildingAtTile(tile.0, tile.1).is_none()
+                    && self.units.iter().all(|u| self.posToTile(u.pos) != tile)
+            }
+        };
+        (0..=20i32)
+            .flat_map(|r| (-r..=r).flat_map(move |dy| (-r..=r).map(move |dx| (r, dx, dy))))
+            .filter(|&(r, dx, dy)| dx.abs().max(dy.abs()) == r)
+            .map(|(_, dx, dy)| (cx as i32 + dx, cy as i32 + dy))
+            .find(|&(tx, ty)| open(tx, ty))
+            .map_or(pos, |(tx, ty)| Vec2Fx::tileCenter(tx as u32, ty as u32))
     }
 
     pub fn player(&self, id: PlayerId) -> Option<&PlayerState> {
@@ -705,14 +788,41 @@ impl SimWorld {
         Some(tech.cost.discounted(discount))
     }
 
-    pub fn canResearchTech(&self, owner: PlayerId, techId: &str) -> bool {
+    /// A construção de pesquisa, se for do jogador, estiver pronta e tiver vaga na fila.
+    fn readyLibrary(&self, owner: PlayerId, building: BuildingId) -> Option<&Building> {
+        self.building(building).filter(|b| {
+            b.owner == owner
+                && b.isComplete()
+                && b.hp > 0
+                && b.demolition.is_none()
+                && b.researchQueue.len() < RESEARCH_QUEUE_LIMIT
+                && self.data.building(&b.kind).is_some_and(|d| d.researches)
+        })
+    }
+
+    /// Diz se a pesquisa ou era já está na fila de alguma Biblioteca do jogador.
+    fn isResearching(&self, owner: PlayerId, id: &str) -> bool {
+        self.buildings
+            .iter()
+            .any(|b| b.owner == owner && b.researchQueue.iter().any(|r| r.id == id))
+    }
+
+    pub fn canResearchTech(&self, owner: PlayerId, building: BuildingId, techId: &str) -> bool {
         let Some(player) = self.player(owner) else { return false };
         let Some(tech) = self.data.tech(techId) else { return false };
-        if player.researchedTechs.contains(techId) || player.age < tech.minAge {
+        let Some(library) = self.readyLibrary(owner, building) else { return false };
+        if player.researchedTechs.contains(techId)
+            || player.age < tech.minAge
+            || library.kind != tech.building
+            || self.isResearching(owner, techId)
+        {
             return false;
         }
         if let Some(req) = &tech.requires {
-            if !player.researchedTechs.contains(req) {
+            // O pré-requisito pode estar na frente, na mesma fila.
+            if !player.researchedTechs.contains(req)
+                && !library.researchQueue.iter().any(|r| r.id == *req)
+            {
                 return false;
             }
         }
@@ -726,10 +836,13 @@ impl SimWorld {
         Some(next.cost.discounted(player.techDiscountPct(&self.data)))
     }
 
-    pub fn canAdvanceAge(&self, owner: PlayerId) -> bool {
+    pub fn canAdvanceAge(&self, owner: PlayerId, building: BuildingId) -> bool {
         let Some(player) = self.player(owner) else { return false };
         let Some(next) = self.data.age(player.age + 1) else { return false };
-        if player.researchedTechs.len() < next.requiredTechs {
+        if player.libraryTechs(&self.data) < next.requiredTechs
+            || self.readyLibrary(owner, building).is_none_or(|b| b.kind != LIBRARY)
+            || self.isResearching(owner, &next.id)
+        {
             return false;
         }
         let cost = next.cost.discounted(player.techDiscountPct(&self.data));
@@ -748,6 +861,46 @@ impl SimWorld {
             return Some(wonder.cost.discounted(player.wonderDiscountPct(&self.data)));
         }
         Some(self.data.building(kind)?.cost)
+    }
+
+    /// Cidade de `owner` a que um ponto pertence: a mais próxima.
+    fn nearestCity(&self, owner: PlayerId, tile: (u32, u32)) -> Option<&City> {
+        self.cities
+            .iter()
+            .filter(|c| c.owner == owner)
+            .min_by_key(|c| (tileDistanceSquared(tile, c.centerTile), c.id))
+    }
+
+    /// Bônus que a cidade recebe do Moinho, Serraria ou Fundição dela. Não acumula.
+    fn cityBoostPct(&self, owner: PlayerId, city: Option<&City>, resource: ResourceKind) -> i32 {
+        self.buildings
+            .iter()
+            .filter(|b| b.owner == owner && b.isComplete() && b.hp > 0)
+            .filter_map(|b| {
+                let def = self.data.building(&b.kind).filter(|d| d.boosts == Some(resource))?;
+                let same = self.nearestCity(owner, b.centerTile()).map(|c| c.id) == city.map(|c| c.id);
+                same.then_some(def.boostPct)
+            })
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// Rendimento (em %) dos trabalhadores de uma construção de `owner` centrada em `center`: sobe
+    /// com o Moinho, Serraria ou Fundição da cidade e cai nas que ficam fora das cidades.
+    pub fn efficiencyPct(&self, owner: PlayerId, kind: &str, center: (u32, u32)) -> i32 {
+        let Some(def) = self.data.building(kind) else { return 100 };
+        let city = self.nearestCity(owner, center);
+        let inCity = city
+            .is_some_and(|c| tileDistanceSquared(center, c.centerTile) <= self.cityRange(c).pow(2));
+        if inCity {
+            100 + def.producesResource.map_or(0, |r| self.cityBoostPct(owner, city, r))
+        } else if def.requiresBorder {
+            100
+        } else if self.territory.ownerAtTile(center.0, center.1) == Some(owner) {
+            OUTSIDE_CITY_PCT
+        } else {
+            OUTSIDE_EMPIRE_PCT
+        }
     }
 
     /// Verifica se uma construção (ou maravilha) pode ser posicionada no tile `(tx, ty)`.
@@ -793,9 +946,34 @@ impl SimWorld {
             if tileOwner != Some(owner) {
                 return false;
             }
-        } else if def.isCityCenter {
-            // Não pode fundar cidade em território inimigo nem colado em outra cidade.
-            if tileOwner.is_some_and(|o| o != owner) {
+        } else {
+            let foreign = (0..def.footprint * def.footprint).any(|i| {
+                let (tx, ty) = (tile.0 + i % def.footprint, tile.1 + i / def.footprint);
+                self.territory.ownerAtTile(tx, ty).is_some_and(|o| o != owner)
+            });
+            if foreign {
+                return false;
+            }
+        }
+        if def.boosts.is_some() {
+            // Uma por cidade de verdade: a segunda não somaria nada.
+            let city = self.nearestCity(owner, centerTile).map(|c| c.id);
+            let repeated = self.buildings.iter().any(|b| {
+                b.owner == owner
+                    && b.kind == kind
+                    && self.nearestCity(owner, b.centerTile()).map(|c| c.id) == city
+            });
+            if repeated {
+                return false;
+            }
+        }
+        if def.isCityCenter {
+            // Cidade nova: terreno todo dentro do império e longe das outras cidades.
+            let inside = (0..def.footprint * def.footprint).all(|i| {
+                let (tx, ty) = (tile.0 + i % def.footprint, tile.1 + i / def.footprint);
+                self.territory.ownerAtTile(tx, ty) == Some(owner)
+            });
+            if !inside {
                 return false;
             }
             for city in &self.cities {
@@ -812,6 +990,70 @@ impl SimWorld {
             return false;
         }
         player.resources.canAfford(&cost)
+            && (isWalkableKind(kind) || !self.wouldSealPassage(tile, def.footprint))
+    }
+
+    /// Diz se um prédio sólido neste lugar cortaria uma passagem e isolaria parte do mapa.
+    /// Cantinhos sem saída podem ser fechados, desde que não haja nenhuma unidade dentro.
+    fn wouldSealPassage(&self, tile: (u32, u32), footprint: u32) -> bool {
+        const NOOK: usize = 8;
+        let (x0, y0, side) = (tile.0 as i32 - 1, tile.1 as i32 - 1, footprint as i32 + 1);
+        // Contorno do prédio em ordem, de modo que tiles seguidos são vizinhos.
+        let ring: Vec<(i32, i32)> = (0..side)
+            .map(|i| (x0 + i, y0))
+            .chain((0..side).map(|i| (x0 + side, y0 + i)))
+            .chain((0..side).map(|i| (x0 + side - i, y0 + side)))
+            .chain((0..side).map(|i| (x0, y0 + side - i)))
+            .collect();
+        let free = |(x, y): (i32, i32)| x >= 0 && y >= 0 && self.isTileWalkable(x as u32, y as u32);
+        let mut openings: Vec<(i32, i32)> = (0..ring.len())
+            .filter(|&i| free(ring[i]) && !free(ring[(i + ring.len() - 1) % ring.len()]))
+            .map(|i| ring[i])
+            .collect();
+        if openings.len() < 2 {
+            return false;
+        }
+
+        let inside = |(x, y): (i32, i32)| x > x0 && y > y0 && x < x0 + side && y < y0 + side;
+        let width = self.map.width as i32;
+        let mut seen = vec![false; self.blockedTiles.len()];
+        let mut regions = 0;
+        let mut trapsUnit = false;
+        while let Some(start) = openings.pop() {
+            if seen[(start.1 * width + start.0) as usize] {
+                continue;
+            }
+            seen[(start.1 * width + start.0) as usize] = true;
+            let mut region = vec![start];
+            let mut next = 0;
+            while next < region.len() {
+                let (x, y) = region[next];
+                next += 1;
+                for n in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                    if !free(n) || inside(n) || seen[(n.1 * width + n.0) as usize] {
+                        continue;
+                    }
+                    seen[(n.1 * width + n.0) as usize] = true;
+                    region.push(n);
+                }
+                // Todas as aberturas se encontram: a passagem continua livre.
+                if regions == 0
+                    && next % 64 == 0
+                    && openings.iter().all(|&(x, y)| seen[(y * width + x) as usize])
+                {
+                    return false;
+                }
+            }
+            if region.len() > NOOK {
+                regions += 1;
+            } else {
+                trapsUnit |= self.units.iter().any(|u| {
+                    let (x, y) = self.posToTile(u.pos);
+                    u.domain == MovementDomain::Land && region.contains(&(x as i32, y as i32))
+                });
+            }
+        }
+        regions > 1 || trapsUnit
     }
 
     /// Verifica se existe ao menos um tile de água próximo ao footprint (usado pelo Estaleiro).
@@ -908,10 +1150,13 @@ impl SimWorld {
         }
 
         self.stepProduction();
+        self.stepResearch();
+        self.stepDemolition();
         self.stepEconomy();
         self.stepMovement();
         self.stepCombatAndCapture();
         self.stepAttrition();
+        self.stepTasks();
 
         if self.tick % 4 == 0 {
             self.refreshAllFog();
@@ -935,6 +1180,9 @@ impl SimWorld {
         }
         for unit in &self.units {
             unit.id.hash(&mut hasher);
+            if !unit.tasks.is_empty() {
+                unit.tasks.len().hash(&mut hasher);
+            }
             unit.pos.hash(&mut hasher);
             unit.hp.hash(&mut hasher);
             unit.target.hash(&mut hasher);
@@ -944,6 +1192,16 @@ impl SimWorld {
             b.owner.hash(&mut hasher);
             b.hp.hash(&mut hasher);
             b.buildProgress.hash(&mut hasher);
+            if let Some(rally) = b.rallyPoint {
+                rally.hash(&mut hasher);
+            }
+            for r in &b.researchQueue {
+                r.id.hash(&mut hasher);
+                r.remainingTicks.hash(&mut hasher);
+            }
+            if let Some(d) = b.demolition {
+                d.remainingTicks.hash(&mut hasher);
+            }
         }
         hasher.finish()
     }
@@ -978,6 +1236,7 @@ impl SimWorld {
                 }
             }
             Command::MoveUnits { owner, units, target, formation } => {
+                self.clearTasks(*owner, units);
                 let validIds: Vec<UnitId> = units
                     .iter()
                     .copied()
@@ -1028,6 +1287,7 @@ impl SimWorld {
                 if self.unit(*target).is_none_or(|t| t.owner == *owner) {
                     return;
                 }
+                self.clearTasks(*owner, units);
                 for &id in units {
                     if let Some(u) = self.unitMut(id) {
                         if u.owner == *owner {
@@ -1041,6 +1301,7 @@ impl SimWorld {
                 if self.building(*target).is_none_or(|b| b.owner == *owner) {
                     return;
                 }
+                self.clearTasks(*owner, units);
                 for &id in units {
                     if let Some(u) = self.unitMut(id) {
                         if u.owner == *owner {
@@ -1051,6 +1312,7 @@ impl SimWorld {
                 }
             }
             Command::GatherAt { owner, units, tile } => {
+                self.clearTasks(*owner, units);
                 // Primeiro checa se há construção aliada no tile (inacabada -> construir; de recurso -> coletar).
                 if let Some(b) = self.buildingAtTile(tile.0, tile.1).cloned() {
                     if b.owner == *owner {
@@ -1184,6 +1446,7 @@ impl SimWorld {
                 if !isIncomplete && b.hp >= b.maxHp {
                     return;
                 }
+                self.clearTasks(*owner, builders);
                 for &uid in builders {
                     if let Some(u) = self.unitMut(uid) {
                         if u.owner == *owner && u.class == UnitClass::Citizen {
@@ -1199,40 +1462,10 @@ impl SimWorld {
                 }
             }
             Command::ConstructBuilding { owner, builders, kind, tile, wonderId } => {
-                if !self.canPlaceBuilding(*owner, kind, *tile, wonderId.as_deref()) {
-                    return;
-                }
-                let Some(def) = self.data.building(kind).cloned() else { return };
-                let Some(cost) = self.effectiveBuildingCost(*owner, kind, wonderId.as_deref()) else {
+                let Some(bid) = self.placeFoundation(*owner, kind, *tile, wonderId.as_deref()) else {
                     return;
                 };
-                if let Some(p) = self.playerMut(*owner) {
-                    p.resources.subtract(&cost);
-                }
-
-                let bid = BuildingId(self.nextBuildingId);
-                self.nextBuildingId += 1;
-                let workerSlots = self.computeWorkerSlots(&def.id, *tile, def.footprint);
-                let building = Building {
-                    id: bid,
-                    owner: *owner,
-                    kind: def.id.clone(),
-                    wonderId: wonderId.clone(),
-                    tile: *tile,
-                    footprint: def.footprint,
-                    hp: (def.hp / 5).max(20),
-                    maxHp: def.hp,
-                    armor: def.armor,
-                    buildProgress: 0,
-                    buildRequired: def.buildTicks,
-                    workerSlots,
-                    trainQueue: Vec::new(),
-                    attackCooldown: 0,
-                    cityId: None,
-                };
-                self.markFootprint(&building, true);
-                self.buildings.push(building);
-
+                self.clearTasks(*owner, builders);
                 for &uid in builders {
                     if let Some(u) = self.unitMut(uid) {
                         if u.owner == *owner && u.class == UnitClass::Citizen {
@@ -1242,9 +1475,13 @@ impl SimWorld {
                     }
                 }
             }
+            Command::Queue { command } => self.queueTask(command),
             Command::TrainUnit { owner, building, unitKind } => {
                 let Some(b) = self.building(*building).cloned() else { return };
-                if b.owner != *owner || !b.isComplete() || b.hp <= 0 || b.trainQueue.len() >= 6 {
+                if b.owner != *owner || !b.isComplete() || b.hp <= 0 || b.trainQueue.len() >= TRAIN_QUEUE_LIMIT {
+                    return;
+                }
+                if b.demolition.is_some() {
                     return;
                 }
                 let Some(uDef) = self.data.unit(unitKind).cloned() else { return };
@@ -1281,35 +1518,58 @@ impl SimWorld {
                     });
                 }
             }
-            Command::ResearchTech { owner, techId } => {
-                if !self.canResearchTech(*owner, techId) {
+            Command::CancelTraining { owner, building, index, unitKind } => {
+                let Ok(idx) = self.buildings.binary_search_by_key(building, |x| x.id) else { return };
+                let b = &mut self.buildings[idx];
+                if b.owner != *owner || b.trainQueue.get(*index).is_none_or(|t| t.unitKind != *unitKind) {
                     return;
                 }
-                let Some(tech) = self.data.tech(techId).cloned() else { return };
-                let Some(cost) = self.effectiveTechCost(*owner, techId) else { return };
+                b.trainQueue.remove(*index);
+                let cost = self.data.unit(unitKind).map(|d| d.cost).unwrap_or_default();
                 if let Some(p) = self.playerMut(*owner) {
-                    p.resources.subtract(&cost);
-                    p.researchedTechs.insert(tech.id.clone());
-                    if matches!(tech.effect, TechEffect::RevealMap) {
-                        p.mapRevealed = true;
+                    p.resources.add(&cost);
+                }
+            }
+            Command::Demolish { owner, building, start } => {
+                let allowed = self.canDemolish(*owner, *building);
+                let Ok(idx) = self.buildings.binary_search_by_key(building, |x| x.id) else { return };
+                let b = &mut self.buildings[idx];
+                if b.owner != *owner {
+                    return;
+                }
+                if !*start {
+                    b.demolition = None;
+                } else if allowed && b.demolition.is_none() {
+                    // Metade do tempo da obra, com um mínimo que dá para cancelar.
+                    let ticks = (b.buildRequired / 2).max(60);
+                    b.demolition = Some(Demolition { remainingTicks: ticks, totalTicks: ticks });
+                }
+            }
+            Command::SetRallyPoint { owner, building, target } => {
+                let target = target.map(|p| self.map.clampPoint(p));
+                if let Ok(idx) = self.buildings.binary_search_by_key(building, |x| x.id) {
+                    let b = &mut self.buildings[idx];
+                    if b.owner == *owner && self.data.units.iter().any(|u| u.trainedAt == b.kind) {
+                        b.rallyPoint = target;
                     }
                 }
-                self.reapplyPlayerUpgrades(*owner);
-                self.recomputeTerritory();
-                self.refreshAllFog();
             }
-            Command::AdvanceAge { owner } => {
-                if !self.canAdvanceAge(*owner) {
+            Command::ResearchTech { owner, building, techId } => {
+                if !self.canResearchTech(*owner, *building, techId) {
+                    return;
+                }
+                let Some(cost) = self.effectiveTechCost(*owner, techId) else { return };
+                let Some(ticks) = self.data.tech(techId).map(|t| t.researchTicks) else { return };
+                self.enqueueResearch(*owner, *building, techId.clone(), ticks, &cost);
+            }
+            Command::AdvanceAge { owner, building } => {
+                if !self.canAdvanceAge(*owner, *building) {
                     return;
                 }
                 let Some(cost) = self.effectiveAgeCost(*owner) else { return };
-                if let Some(p) = self.playerMut(*owner) {
-                    p.resources.subtract(&cost);
-                    p.age += 1;
-                }
-                self.reapplyPlayerUpgrades(*owner);
-                self.recomputeTerritory();
-                self.refreshAllFog();
+                let next = self.player(*owner).and_then(|p| self.data.age(p.age + 1));
+                let Some((id, ticks)) = next.map(|a| (a.id.clone(), a.researchTicks)) else { return };
+                self.enqueueResearch(*owner, *building, id, ticks, &cost);
             }
             Command::SetFormation { owner, units, formation } => {
                 for &uid in units {
@@ -1325,10 +1585,241 @@ impl SimWorld {
 
     // --- Etapas do Tick ---
 
-    fn stepProduction(&mut self) {
-        let mut spawned: Vec<(PlayerId, String, Vec2Fx)> = Vec::new();
+    /// Funda e paga uma construção, ainda sem ninguém na obra.
+    fn placeFoundation(
+        &mut self,
+        owner: PlayerId,
+        kind: &str,
+        tile: (u32, u32),
+        wonderId: Option<&str>,
+    ) -> Option<BuildingId> {
+        if !self.canPlaceBuilding(owner, kind, tile, wonderId) {
+            return None;
+        }
+        let Some(def) = self.data.building(kind).cloned() else { return None };
+        let Some(cost) = self.effectiveBuildingCost(owner, kind, wonderId) else {
+            return None;
+        };
+        if let Some(p) = self.playerMut(owner) {
+            p.resources.subtract(&cost);
+        }
+
+        let bid = BuildingId(self.nextBuildingId);
+        self.nextBuildingId += 1;
+        let workerSlots = self.computeWorkerSlots(&def.id, tile, def.footprint);
+        let building = Building {
+            id: bid,
+            owner: owner,
+            kind: def.id.clone(),
+            wonderId: wonderId.map(str::to_string),
+            tile: tile,
+            footprint: def.footprint,
+            hp: (def.hp / 5).max(20),
+            maxHp: def.hp,
+            armor: def.armor,
+            buildProgress: 0,
+            buildRequired: def.buildTicks,
+            workerSlots,
+            trainQueue: Vec::new(),
+            rallyPoint: None,
+            founder: None,
+            researchQueue: Vec::new(),
+            demolition: None,
+            attackCooldown: 0,
+            cityId: None,
+        };
+        self.markFootprint(&building, true);
+        self.buildings.push(building);
+        Some(bid)
+    }
+
+    fn clearTasks(&mut self, owner: PlayerId, ids: &[UnitId]) {
+        for &id in ids {
+            if let Some(u) = self.unitMut(id).filter(|u| u.owner == owner) {
+                u.tasks.clear();
+                u.taskGather = None;
+            }
+        }
+    }
+
+    /// Guarda a ordem na fila de cada cidadão, já endereçada só a ele.
+    fn queueTask(&mut self, command: &Command) {
+        let (owner, ids) = match command {
+            Command::MoveUnits { owner, units, .. }
+            | Command::AttackUnit { owner, units, .. }
+            | Command::AttackBuilding { owner, units, .. }
+            | Command::GatherAt { owner, units, .. }
+            | Command::RepairBuilding { owner, builders: units, .. }
+            | Command::ConstructBuilding { owner, builders: units, .. } => (*owner, units),
+            _ => return,
+        };
+        let ids: Vec<UnitId> = ids
+            .iter()
+            .copied()
+            .filter(|id| {
+                self.unit(*id).is_some_and(|u| {
+                    u.owner == owner && u.class == UnitClass::Citizen && u.tasks.len() < TASK_LIMIT
+                })
+            })
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        let mut task = command.clone();
+        if let Command::ConstructBuilding { kind, tile, wonderId, .. } = command {
+            let Some(target) = self.placeFoundation(owner, kind, *tile, wonderId.as_deref()) else {
+                return;
+            };
+            task = Command::RepairBuilding { owner, builders: Vec::new(), target };
+        }
+        for id in ids {
+            match &mut task {
+                Command::MoveUnits { units, .. }
+                | Command::AttackUnit { units, .. }
+                | Command::AttackBuilding { units, .. }
+                | Command::GatherAt { units, .. }
+                | Command::RepairBuilding { builders: units, .. } => *units = vec![id],
+                _ => {}
+            }
+            if let Some(u) = self.unitMut(id) {
+                u.tasks.push(task.clone());
+            }
+        }
+    }
+
+    /// Passa para a próxima tarefa quem terminou a atual. Coletar não tem fim: a coleta de antes da
+    /// fila é largada na hora, e a que está no meio dela dura `TASK_GATHER_TICKS` de trabalho.
+    fn stepTasks(&mut self) {
+        let ids: Vec<UnitId> = self.units.iter().filter(|u| !u.tasks.is_empty()).map(|u| u.id).collect();
+        for id in ids {
+            let Some(u) = self.unitMut(id) else { continue };
+            match u.order {
+                UnitOrder::Idle => {}
+                UnitOrder::Gather { .. } => {
+                    let left = u.taskGather.unwrap_or(0);
+                    if left > 0 {
+                        if u.workAnim != WorkAnim::None || u.returningToDropoff {
+                            u.taskGather = Some(left - 1);
+                        }
+                        continue;
+                    }
+                }
+                _ => continue,
+            }
+            u.order = UnitOrder::Idle;
+            u.taskGather = None;
+            let owner = u.owner;
+            // Tarefas que perderam o sentido (obra já pronta, alvo morto) não mudam a ordem: pula.
+            let mut tasks = std::mem::take(&mut u.tasks);
+            while !tasks.is_empty() && self.unit(id).is_some_and(|u| u.order == UnitOrder::Idle) {
+                let mut task = tasks.remove(0);
+                if let Command::MoveUnits { target, .. } = &mut task {
+                    *target = self.freeRallySlot(owner, id, *target);
+                }
+                self.applyCommand(&task);
+            }
+            if let Some(u) = self.unitMut(id) {
+                u.tasks = tasks;
+                if matches!(u.order, UnitOrder::Gather { .. }) {
+                    u.taskGather = Some(TASK_GATHER_TICKS);
+                }
+            }
+        }
+    }
+
+    fn enqueueResearch(
+        &mut self,
+        owner: PlayerId,
+        building: BuildingId,
+        id: String,
+        ticks: u32,
+        cost: &ResourceBundle,
+    ) {
+        if let Some(p) = self.playerMut(owner) {
+            p.resources.subtract(cost);
+        }
+        if let Ok(idx) = self.buildings.binary_search_by_key(&building, |b| b.id) {
+            let order = ResearchOrder { id, remainingTicks: ticks, totalTicks: ticks };
+            self.buildings[idx].researchQueue.push(order);
+        }
+    }
+
+    /// O último Centro Urbano não pode ser demolido: o império ficaria sem cidade.
+    pub fn canDemolish(&self, owner: PlayerId, building: BuildingId) -> bool {
+        self.building(building).is_some_and(|b| {
+            b.owner == owner && b.hp > 0 && (b.cityId.is_none() || self.cityCount(owner) > 1)
+        })
+    }
+
+    fn stepDemolition(&mut self) {
+        for i in 0..self.buildings.len() {
+            let b = &mut self.buildings[i];
+            // Um Centro Urbano sem vida está sendo disputado: derrubá-lo não evita a captura.
+            let Some(d) = b.demolition.as_mut().filter(|_| b.hp > 0) else { continue };
+            d.remainingTicks = d.remainingTicks.saturating_sub(1);
+        }
+        let done: Vec<Building> = self
+            .buildings
+            .iter()
+            .filter(|b| b.demolition.is_some_and(|d| d.remainingTicks == 0))
+            .cloned()
+            .collect();
+        for b in done {
+            if !self.canDemolish(b.owner, b.id) {
+                if let Ok(idx) = self.buildings.binary_search_by_key(&b.id, |x| x.id) {
+                    self.buildings[idx].demolition = None;
+                }
+                continue;
+            }
+            // O que estava na fila não chegou a ser feito: devolve o custo.
+            let mut refund = ResourceBundle::default();
+            for order in &b.trainQueue {
+                refund.add(&self.data.unit(&order.unitKind).map(|d| d.cost).unwrap_or_default());
+            }
+            for order in &b.researchQueue {
+                let cost = self.effectiveTechCost(b.owner, &order.id).or_else(|| self.effectiveAgeCost(b.owner));
+                refund.add(&cost.unwrap_or_default());
+            }
+            if let Some(p) = self.playerMut(b.owner) {
+                p.resources.add(&refund);
+            }
+            self.removeBuildings(&[b.id]);
+        }
+    }
+
+    fn stepResearch(&mut self) {
+        let mut finished: Vec<(PlayerId, String)> = Vec::new();
         for b in &mut self.buildings {
-            if !b.isComplete() || b.hp <= 0 || b.trainQueue.is_empty() {
+            if !b.isComplete() || b.hp <= 0 || b.demolition.is_some() {
+                continue;
+            }
+            let Some(current) = b.researchQueue.first_mut() else { continue };
+            current.remainingTicks = current.remainingTicks.saturating_sub(1);
+            if current.remainingTicks == 0 {
+                finished.push((b.owner, b.researchQueue.remove(0).id));
+            }
+        }
+        for (owner, id) in finished {
+            let reveals = self.data.tech(&id).map(|t| matches!(t.effect, TechEffect::RevealMap));
+            let age = self.data.ages.iter().find(|a| a.id == id).map(|a| a.index);
+            if let Some(p) = self.playerMut(owner) {
+                if let Some(age) = age {
+                    p.age = p.age.max(age);
+                } else if let Some(reveals) = reveals {
+                    p.researchedTechs.insert(id);
+                    p.mapRevealed |= reveals;
+                }
+            }
+            self.reapplyPlayerUpgrades(owner);
+            self.recomputeTerritory();
+            self.refreshAllFog();
+        }
+    }
+
+    fn stepProduction(&mut self) {
+        let mut spawned: Vec<(PlayerId, String, Vec2Fx, Option<Vec2Fx>)> = Vec::new();
+        for b in &mut self.buildings {
+            if !b.isComplete() || b.hp <= 0 || b.demolition.is_some() || b.trainQueue.is_empty() {
                 continue;
             }
             if b.trainQueue[0].remainingTicks > 0 {
@@ -1340,17 +1831,66 @@ impl SimWorld {
                     b.centerPos().x,
                     Fx::from_num(b.tile.1 + b.footprint) + Fx::ONE / Fx::from_num(2),
                 );
-                spawned.push((b.owner, order.unitKind, spawnGoal));
+                spawned.push((b.owner, order.unitKind, spawnGoal, b.rallyPoint));
             }
         }
-        for (owner, kind, goal) in spawned {
+        for (owner, kind, goal, rally) in spawned {
             let domain = self
                 .data
                 .unit(&kind)
                 .map_or(MovementDomain::Land, |d| d.domain);
             let pos = snapDomainWalkable(&self.map, &self.blockedTiles, domain, goal);
-            self.spawnUnitInternal(owner, &kind, pos);
+            let id = self.spawnUnitInternal(owner, &kind, pos);
+            if let Some(target) = rally {
+                self.sendToRally(owner, id, target);
+            }
         }
+    }
+
+    /// Leva a unidade recém-treinada ao ponto de encontro. Cidadãos já começam a trabalhar
+    /// se houver ali um recurso ou uma construção que precise deles.
+    fn sendToRally(&mut self, owner: PlayerId, id: UnitId, target: Vec2Fx) {
+        if self.unit(id).is_some_and(|u| u.class == UnitClass::Citizen) {
+            let tile = (target.x.to_num::<u32>(), target.y.to_num::<u32>());
+            self.applyCommand(&Command::GatherAt { owner, units: vec![id], tile });
+            if self.unit(id).is_some_and(|u| u.order != UnitOrder::Idle) {
+                return;
+            }
+        }
+        let slot = self.freeRallySlot(owner, id, target);
+        self.applyCommand(&Command::MoveUnits {
+            owner,
+            units: vec![id],
+            target: slot,
+            formation: FormationKind::Box,
+        });
+    }
+
+    /// Vaga livre mais próxima do ponto de encontro, em anéis quadrados, para a tropa não se empilhar.
+    fn freeRallySlot(&self, owner: PlayerId, id: UnitId, target: Vec2Fx) -> Vec2Fx {
+        let domain = self.unit(id).map_or(MovementDomain::Land, |u| u.domain);
+        let taken: Vec<Vec2Fx> = self
+            .units
+            .iter()
+            .filter(|u| u.owner == owner && u.id != id && u.domain == domain && u.hp > 0)
+            .map(|u| u.target.unwrap_or(u.pos))
+            .collect();
+        let spacing = Fx::from_num(115) / Fx::from_num(100);
+        for ring in 0..=5i32 {
+            for dy in -ring..=ring {
+                for dx in -ring..=ring {
+                    if dx.abs().max(dy.abs()) != ring {
+                        continue;
+                    }
+                    let offset = Vec2Fx::new(Fx::from_num(dx), Fx::from_num(dy)) * spacing;
+                    let slot = snapDomainWalkable(&self.map, &self.blockedTiles, domain, target + offset);
+                    if taken.iter().all(|p| p.distance(slot) >= Fx::from_num(9) / Fx::from_num(10)) {
+                        return slot;
+                    }
+                }
+            }
+        }
+        target
     }
 
     fn stepEconomy(&mut self) {
@@ -1457,6 +1997,10 @@ impl SimWorld {
             if let UnitOrder::Build(bid) = self.units[i].order {
                 match self.building(bid).cloned() {
                     None => self.units[i].order = UnitOrder::Idle,
+                    // Com tarefas na fila, segue para a próxima em vez de ficar trabalhando aqui.
+                    Some(b) if b.isComplete() && !self.units[i].tasks.is_empty() => {
+                        self.units[i].order = UnitOrder::Idle;
+                    }
                     Some(b) if b.isComplete() => {
                         if let Some(res) =
                             self.data.building(&b.kind).and_then(|d| d.producesResource)
@@ -1529,6 +2073,12 @@ impl SimWorld {
                         self.units[i].workAnim = WorkAnim::Market;
                         self.units[i].facing = (b.centerPos() - uPos).normalizeOrZero();
                     }
+                } else if b.kind == "library" {
+                    let (spot, face, anim) = libraryWorkSpot(&b, self.workerRank(b.id, uId));
+                    if uPos.distance(spot) <= Fx::from_num(20) / Fx::from_num(100) {
+                        self.units[i].workAnim = anim;
+                        self.units[i].facing = (face - uPos).normalizeOrZero();
+                    }
                 } else if b.kind == "lumber_camp" && self.map.tile(tile.0, tile.1) == Some(TerrainType::Forest) {
                     if self.units[i].returningToDropoff {
                         if b.edgeDistance(uPos) <= Fx::from_num(13) / Fx::from_num(10) {
@@ -1548,7 +2098,17 @@ impl SimWorld {
                         }
                     }
                 } else if b.edgeDistance(uPos) <= Fx::from_num(18) / Fx::from_num(10) {
-                    self.units[i].facing = (b.centerPos() - uPos).normalizeOrZero();
+                    let mut face = b.centerPos();
+                    if b.kind == "mine" {
+                        if let Some((spot, rock)) = self.mineWorkSpot(&b, uId) {
+                            if uPos.distance(spot) <= Fx::from_num(25) / Fx::from_num(100) {
+                                face = rock;
+                            } else if uPos != self.units[i].prevPos {
+                                continue; // Ainda a caminho da pedra.
+                            }
+                        }
+                    }
+                    self.units[i].facing = (face - uPos).normalizeOrZero();
                     self.units[i].workAnim = match resource {
                         ResourceKind::Metal => WorkAnim::Mining,
                         ResourceKind::Wood => WorkAnim::Chopping,
@@ -1577,6 +2137,7 @@ impl SimWorld {
 
         let playerIds: Vec<PlayerId> = self.players.iter().map(|p| p.id).collect();
         for pid in playerIds {
+            // Em centésimos, para o rendimento reduzido não se perder no arredondamento.
             let mut rawRates = ResourceBundle::ZERO;
             let mut activePerBuilding: Vec<(BuildingId, u32)> = Vec::new();
 
@@ -1619,7 +2180,10 @@ impl SimWorld {
                             }
                         }
                         let basePerMin = if building.is_some() { 24 } else { 15 };
-                        rawRates.addOne(resource, basePerMin);
+                        let efficiency = building
+                            .and_then(|bid| self.building(bid))
+                            .map_or(100, |b| self.efficiencyPct(pid, &b.kind, b.centerTile()));
+                        rawRates.addOne(resource, basePerMin * efficiency);
                     }
                 }
             }
@@ -1629,20 +2193,33 @@ impl SimWorld {
             let cap = player.effectiveCommerceCap(&self.data, cityCount);
             let passiveKnow = player.passiveKnowledgePerMin(&self.data);
 
+            let mut caps = ResourceBundle::ZERO;
+            for kind in ResourceKind::ALL {
+                let extra: i32 = self
+                    .buildings
+                    .iter()
+                    .filter(|b| b.owner == pid && b.isComplete() && b.hp > 0)
+                    .filter_map(|b| self.data.building(&b.kind).filter(|d| d.boosts == Some(kind)))
+                    .map(|d| d.boostCap)
+                    .sum();
+                caps.addOne(kind, (cap + extra) * (100 + player.resourceTechPct(&self.data, kind)) / 100);
+            }
+
             let mut finalRates = ResourceBundle::ZERO;
             for kind in ResourceKind::ALL {
                 let raw = rawRates.get(kind);
                 let bonusPct = player.gatherBonusPct(&self.data, kind);
-                let mut boosted = (raw * (100 + bonusPct)) / 100;
+                let mut boosted = (raw * (100 + bonusPct)) / 10_000;
                 if kind == ResourceKind::Knowledge {
                     boosted += passiveKnow;
                 }
-                let capped = boosted.min(cap);
+                let capped = boosted.min(caps.get(kind));
                 finalRates.addOne(kind, capped);
             }
 
             if let Some(p) = self.playerMut(pid) {
                 p.commerceCap = cap;
+                p.resourceCaps = caps;
                 p.gatherRates = finalRates;
                 // Acumula `ratePerMin` por segundo e converte cada 60 unidades em 1 recurso inteiro.
                 for kind in ResourceKind::ALL {
@@ -1663,6 +2240,7 @@ impl SimWorld {
         if count == 0 {
             return;
         }
+        self.flowCache.beginTick();
         let positions: Vec<Vec2Fx> = self.units.iter().map(|u| u.pos).collect();
         let stepSepRadius = Fx::from_num(68) / Fx::from_num(100);
         let sepRadiusSq = stepSepRadius * stepSepRadius;
@@ -1709,16 +2287,14 @@ impl SimWorld {
             } else {
                 let goalTile = self.posToTile(goalPos);
                 let curTile = self.posToTile(unitPos);
-                let flowDir = {
-                    let field = self.flowCache.getOrCompute(
-                        self.buildingVersion,
-                        &self.map,
-                        &self.blockedTiles,
-                        domain,
-                        goalTile,
-                    );
-                    field.directionAt(curTile.0, curTile.1)
-                };
+                let flowDir = self.flowCache.direction(
+                    self.buildingVersion,
+                    &self.map,
+                    &self.blockedTiles,
+                    domain,
+                    goalTile,
+                    curTile,
+                );
                 if flowDir == (0, 0) {
                     (goalPos - unitPos).normalizeOrZero()
                 } else {
@@ -1780,6 +2356,40 @@ impl SimWorld {
         }
     }
 
+    /// Posição da unidade entre os trabalhadores de uma construção, a partir de 0.
+    fn workerRank(&self, building: BuildingId, unitId: UnitId) -> usize {
+        self.units
+            .iter()
+            .take_while(|u| u.id != unitId)
+            .filter(|u| matches!(u.order, UnitOrder::Gather { building: Some(id), .. } if id == building))
+            .count()
+    }
+
+    /// Posto do minerador e a pedra que ele quebra. Cada um tem o seu, fora da base da mina; `None`
+    /// se não houver chão livre para todos.
+    fn mineWorkSpot(&self, mine: &Building, unitId: UnitId) -> Option<(Vec2Fx, Vec2Fx)> {
+        // (posto, pedra) em centésimos de tile. As pedras existem no modelo da mina no cliente.
+        const SPOTS: [((i32, i32), (i32, i32)); 6] = [
+            ((230, 62), (170, 60)),
+            ((42, 230), (42, 162)),
+            ((-30, 85), (30, 85)),
+            ((110, -30), (110, 45)),
+            ((30, -30), (45, 40)),
+            ((-30, 165), (42, 162)),
+        ];
+        let at = |(x, y): (i32, i32)| {
+            Vec2Fx::new(
+                Fx::from_num(mine.tile.0) + fxFromHundredths(x),
+                Fx::from_num(mine.tile.1) + fxFromHundredths(y),
+            )
+        };
+        SPOTS
+            .iter()
+            .map(|&(spot, rock)| (at(spot), at(rock)))
+            .filter(|&(spot, _)| self.map.clampPoint(spot) == spot && self.isPosWalkable(spot))
+            .nth(self.workerRank(mine.id, unitId))
+    }
+
     fn computeMoveGoal(&self, unitIndex: usize) -> Option<(Vec2Fx, Fx)> {
         let u = &self.units[unitIndex];
         match u.order {
@@ -1808,6 +2418,9 @@ impl SimWorld {
                     } else if b.kind == "market" {
                         let spot = marketWorkSpot(b, u.id, self.tick);
                         Some((spot, Fx::from_num(20) / Fx::from_num(100)))
+                    } else if b.kind == "library" {
+                        let (spot, ..) = libraryWorkSpot(b, self.workerRank(bid, u.id));
+                        Some((spot, Fx::from_num(10) / Fx::from_num(100)))
                     } else if b.kind == "lumber_camp"
                         && self.map.tile(tile.0, tile.1) == Some(TerrainType::Forest)
                     {
@@ -1822,6 +2435,12 @@ impl SimWorld {
                             ))
                         }
                     } else {
+                        // De longe, vai até a mina; já perto dela, para o próprio posto.
+                        if b.kind == "mine" && b.edgeDistance(u.pos) <= Fx::from_num(18) / Fx::from_num(10) {
+                            if let Some((spot, _)) = self.mineWorkSpot(b, u.id) {
+                                return Some((spot, Fx::from_num(15) / Fx::from_num(100)));
+                            }
+                        }
                         let stop = Fx::from_num(b.footprint) / Fx::from_num(2)
                             + Fx::from_num(65) / Fx::from_num(100);
                         Some((b.centerPos(), stop))
@@ -2006,13 +2625,7 @@ impl SimWorld {
             }
         }
         if !destroyedBuildings.is_empty() {
-            for bid in &destroyedBuildings {
-                if let Some(b) = self.building(*bid).cloned() {
-                    self.markFootprint(&b, false);
-                }
-            }
-            self.buildings.retain(|b| !destroyedBuildings.contains(&b.id));
-            self.recomputeTerritory();
+            self.removeBuildings(&destroyedBuildings);
         }
 
         // 4. Captura de Cidades (quando Centro Urbano está com 0 HP e há tropa inimiga próxima).
@@ -2064,11 +2677,22 @@ impl SimWorld {
         }
     }
 
+    fn removeBuildings(&mut self, ids: &[BuildingId]) {
+        for id in ids {
+            if let Some(b) = self.building(*id).cloned() {
+                self.markFootprint(&b, false);
+            }
+        }
+        self.buildings.retain(|b| !ids.contains(&b.id));
+        self.cities.retain(|c| !ids.contains(&c.buildingId));
+        self.recomputeTerritory();
+    }
+
     fn transferCity(&mut self, cityId: CityId, newOwner: PlayerId) {
         let Some(cIdx) = self.cities.iter().position(|c| c.id == cityId) else { return };
         let oldOwner = self.cities[cIdx].owner;
         let centerTile = self.cities[cIdx].centerTile;
-        let radius = self.cities[cIdx].baseRadius as i32;
+        let radius = self.cityRadius(&self.cities[cIdx]) as i32;
         let cityBid = self.cities[cIdx].buildingId;
 
         self.cities[cIdx].owner = newOwner;
@@ -2078,16 +2702,24 @@ impl SimWorld {
         // Converte o Centro Urbano (com 40% de HP restaurado) e prédios periféricos da cidade.
         for b in &mut self.buildings {
             if b.id == cityBid {
+                b.founder = b.founder.or(Some(oldOwner));
                 b.owner = newOwner;
                 b.hp = (b.maxHp * 40) / 100;
                 b.trainQueue.clear();
+                b.rallyPoint = None;
+                b.researchQueue.clear();
+                b.demolition = None;
             } else if b.owner == oldOwner && b.cityId.is_none() {
                 let (bx, by) = b.centerTile();
                 let dx = bx as i32 - centerTile.0 as i32;
                 let dy = by as i32 - centerTile.1 as i32;
                 if dx * dx + dy * dy <= radius * radius {
+                    b.founder = b.founder.or(Some(oldOwner));
                     b.owner = newOwner;
                     b.trainQueue.clear();
+                    b.rallyPoint = None;
+                    b.researchQueue.clear();
+                    b.demolition = None;
                 }
             }
         }
@@ -2183,6 +2815,8 @@ impl SimWorld {
             attackCooldownMax: def.attackCooldownTicks,
             visionTiles: def.visionTiles,
             order: UnitOrder::Idle,
+            tasks: Vec::new(),
+            taskGather: None,
             formation: FormationKind::Box,
             eraTier: age,
             inEnemyTerritory: false,
@@ -2219,6 +2853,10 @@ impl SimWorld {
             buildRequired: def.buildTicks,
             workerSlots,
             trainQueue: Vec::new(),
+            rallyPoint: None,
+            founder: None,
+            researchQueue: Vec::new(),
+            demolition: None,
             attackCooldown: 0,
             cityId: None,
         };
@@ -2263,18 +2901,29 @@ impl SimWorld {
         }
     }
 
+    /// A primeira cidade leva o nome da capital histórica; as outras, um nome sorteado entre os que
+    /// ninguém usou na partida. O sorteio sai da semente do mapa e do tick, igual em todos os pares.
     fn nextCityName(&mut self, owner: PlayerId) -> String {
-        let idx = self.player(owner).map_or(0, |p| p.citiesFounded as usize);
-        if let Some(p) = self.playerMut(owner) {
-            p.citiesFounded += 1;
+        let Some(player) = self.playerMut(owner) else { return "Cidade".into() };
+        let founded = player.citiesFounded;
+        player.citiesFounded += 1;
+        let nation = player.nationId.clone();
+        let isFree = |name: &&String| self.cities.iter().all(|c| c.name != **name);
+        let Some(names) = self.data.cityNames.iter().find(|c| c.nation == nation) else {
+            return format!("Cidade {}", founded + 1);
+        };
+        if founded == 0 && isFree(&&names.capital) {
+            return names.capital.clone();
         }
-        if let Some(nation) = self.player(owner).and_then(|p| p.nation(&self.data)) {
-            if let Some(name) = nation.cityNames.get(idx) {
-                return name.clone();
-            }
-            return format!("{} {}", nation.name, idx + 1);
+        let free: Vec<&String> =
+            names.cities.iter().chain(&names.villages).filter(|n| isFree(n)).collect();
+        if free.is_empty() {
+            // O número da cidade é único na partida.
+            return format!("Nova {} {}", names.capital, self.nextCityId);
         }
-        format!("Cidade {}", idx + 1)
+        let mut hasher = Fnv1a::default();
+        (self.map.seed, self.tick, self.nextCityId).hash(&mut hasher);
+        free[(hasher.finish() % free.len() as u64) as usize].clone()
     }
 
     fn reapplyPlayerUpgrades(&mut self, owner: PlayerId) {
@@ -2295,15 +2944,11 @@ impl SimWorld {
     }
 
     fn markFootprint(&mut self, b: &Building, solid: bool) {
-        // Fazendas e Mercados são caminháveis para trabalhadores circularem no interior.
-        if b.kind != "farm" && b.kind != "market" {
-            for dy in 0..b.footprint {
-                for dx in 0..b.footprint {
-                    let tx = b.tile.0 + dx;
-                    let ty = b.tile.1 + dy;
-                    if tx < self.map.width && ty < self.map.height {
-                        self.blockedTiles[(ty * self.map.width + tx) as usize] = solid;
-                    }
+        for dy in 0..b.footprint {
+            for dx in 0..b.footprint {
+                let (tx, ty) = (b.tile.0 + dx, b.tile.1 + dy);
+                if isSolidTile(b, dy) && tx < self.map.width && ty < self.map.height {
+                    self.blockedTiles[(ty * self.map.width + tx) as usize] = solid;
                 }
             }
         }
@@ -2339,13 +2984,32 @@ impl SimWorld {
             .map(|b| b.id)
     }
 
+    /// A capital é a cidade inicial do jogador. `newMatch` funda as capitais em ordem, então a cidade
+    /// N é a do jogador N; quem a conquista fica com uma cidade comum.
+    pub fn isCapital(city: &City) -> bool {
+        city.id.0 == u32::from(city.owner.0)
+    }
+
+    /// Alcance da própria cidade, sem os bônus do império. A fronteira vai além: ver `EMPIRE_REACH_PCT`.
+    fn cityRadius(&self, city: &City) -> u32 {
+        if !Self::isCapital(city) {
+            return city.baseRadius;
+        }
+        self.building(city.buildingId)
+            .and_then(|b| self.data.building(&b.kind))
+            .map_or(city.baseRadius, |d| d.capitalBorderRadius.max(city.baseRadius))
+    }
+
+    /// Alcance da cidade com os bônus do império: é a área em que as construções são dela.
+    pub fn cityRange(&self, city: &City) -> u32 {
+        let bonus = self.player(city.owner).map_or(0, |p| p.borderRadiusBonus(&self.data));
+        self.cityRadius(city) + bonus
+    }
+
     fn recomputeTerritory(&mut self) {
         let mut sources: Vec<(PlayerId, (u32, u32), u32)> = Vec::new();
         for city in &self.cities {
-            let bonus = self
-                .player(city.owner)
-                .map_or(0, |p| p.borderRadiusBonus(&self.data));
-            sources.push((city.owner, city.centerTile, city.baseRadius + bonus));
+            sources.push((city.owner, city.centerTile, self.cityRange(city) * EMPIRE_REACH_PCT / 100));
         }
         for b in &self.buildings {
             if !b.isComplete() || b.cityId.is_some() {
@@ -2598,6 +3262,39 @@ impl SimWorld {
     }
 }
 
+/// Se a construção ocupa de fato esse tile da base. Na Universidade, só o prédio, no fundo:
+/// a frente é a sala de aula aberta.
+fn isSolidTile(b: &Building, dy: u32) -> bool {
+    match b.kind.as_str() {
+        "library" => dy + 1 < b.footprint,
+        kind => !isWalkableKind(kind),
+    }
+}
+
+/// Lugar na sala de aula da Universidade, para onde olhar e o que fazer: o primeiro leciona.
+fn libraryWorkSpot(library: &Building, rank: usize) -> (Vec2Fx, Vec2Fx, WorkAnim) {
+    // Centésimos de tile numa base 3x3; saves antigos têm a Universidade em 2x2.
+    const TEACHER: (i32, i32) = (60, 248);
+    const STUDENTS: [(i32, i32); 2] = [(185, 224), (246, 250)];
+    let size = library.footprint as i32;
+    let at = |(x, y): (i32, i32)| {
+        Vec2Fx::new(
+            Fx::from_num(library.tile.0) + fxFromHundredths(x * size / 3),
+            Fx::from_num(library.tile.1) + fxFromHundredths(y * size / 3),
+        )
+    };
+    if rank == 0 {
+        (at(TEACHER), at((215, 237)), WorkAnim::Teaching)
+    } else {
+        (at(STUDENTS[(rank - 1) % STUDENTS.len()]), at(TEACHER), WorkAnim::Learning)
+    }
+}
+
+/// Fazendas e Mercados são caminháveis para trabalhadores circularem no interior.
+fn isWalkableKind(kind: &str) -> bool {
+    kind == "farm" || kind == "market"
+}
+
 /// Ponto de trabalho determinístico DENTRO das fileiras de plantação de uma fazenda 2x2
 /// (evitando o canto do celeiro), alternando a cada 3 segundos para o fazendeiro circular no campo.
 fn farmWorkSpot(farm: &Building, unitId: UnitId, tick: u64) -> Vec2Fx {
@@ -2629,6 +3326,10 @@ fn marketWorkSpot(market: &Building, unitId: UnitId, tick: u64) -> Vec2Fx {
         Fx::from_num(market.tile.0) + fxFromHundredths(ox),
         Fx::from_num(market.tile.1) + fxFromHundredths(oy),
     )
+}
+
+fn tileDistanceSquared(a: (u32, u32), b: (u32, u32)) -> u32 {
+    a.0.abs_diff(b.0).pow(2) + a.1.abs_diff(b.1).pow(2)
 }
 
 /// Hash FNV-1a: fixo entre plataformas e execuções, ao contrário do `DefaultHasher`.
@@ -2665,6 +3366,7 @@ impl Hasher for Fnv1a {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mapgen::MapKind;
 
     fn runScenario() -> SimWorld {
         let mut world = SimWorld::new(MapGrid::new(64, 64));
@@ -2682,6 +3384,43 @@ mod tests {
             world.step(&commands);
         }
         world
+    }
+
+    /// Biblioteca pronta ao lado da capital do jogador 0.
+    /// Mapas de todos os tipos: ninguém da guarnição nasce sobre uma construção.
+    #[test]
+    fn matchStartsWithALibraryAndTroopsOnOpenGround() {
+        for kind in MapKind::ALL {
+            for seed in 0..12 {
+                let map = MapGrid::generate(kind, 96, 96, seed);
+                let world = SimWorld::newMatch(map, GameData::loadDefault(), "roma", "persia");
+                for owner in [PlayerId(0), PlayerId(1)] {
+                    assert_eq!(world.buildingCountOfKind(owner, LIBRARY), 1);
+                    assert_eq!(world.buildingCountOfKind(owner, "barracks"), 0);
+                }
+                let mut tiles = Vec::new();
+                for u in world.units.iter().filter(|u| u.class != UnitClass::Citizen) {
+                    let tile = world.posToTile(u.pos);
+                    assert!(world.isTileWalkable(tile.0, tile.1), "{kind:?} {seed}: {tile:?}");
+                    assert!(world.buildingAtTile(tile.0, tile.1).is_none(), "{kind:?} {seed}: {tile:?}");
+                    assert!(!tiles.contains(&tile), "{kind:?} {seed}: duas unidades em {tile:?}");
+                    tiles.push(tile);
+                }
+                assert_eq!(tiles.len(), 8);
+            }
+        }
+    }
+
+    fn spawnBarracks(world: &mut SimWorld) -> BuildingId {
+        let city = world.cities.iter().find(|c| c.owner == PlayerId(0)).unwrap().centerTile;
+        let site = world.findBuildSiteNear((city.0.saturating_sub(6), city.1), 2);
+        world.spawnCompletedBuilding(PlayerId(0), "barracks", site, None).unwrap()
+    }
+
+    fn spawnLibrary(world: &mut SimWorld) -> BuildingId {
+        let city = world.cities.iter().find(|c| c.owner == PlayerId(0)).unwrap().centerTile;
+        let site = world.findBuildSiteNear((city.0, city.1 + 6), 2);
+        world.spawnCompletedBuilding(PlayerId(0), "archive", site, None).unwrap()
     }
 
     #[test]
@@ -2714,7 +3453,7 @@ mod tests {
 
     #[test]
     fn unitNeverEntersImpassableTerrain() {
-        let map = MapGrid::generate(64, 64, 42);
+        let map = MapGrid::generate(MapKind::Plains, 64, 64, 42);
         let mut world = SimWorld::new(map);
         world.step(&[Command::SpawnUnit { pos: Vec2Fx::fromInts(32, 32) }]);
         assert!(world.map.isPassablePos(world.unit(UnitId(0)).unwrap().pos));
@@ -2738,7 +3477,7 @@ mod tests {
 
     #[test]
     fn spawnUnitSnapsToPassableTile() {
-        let map = MapGrid::generate(64, 64, 42);
+        let map = MapGrid::generate(MapKind::Plains, 64, 64, 42);
         let mut blocked = None;
         for ty in 0..64 {
             for tx in 0..64 {
@@ -2806,7 +3545,15 @@ mod tests {
             .iter()
             .filter(|&&o| o == Some(PlayerId(0)))
             .count();
-        world.step(&[Command::ResearchTech { owner: PlayerId(0), techId: "civ_1".into() }]);
+        let library = spawnLibrary(&mut world);
+        world.step(&[Command::ResearchTech {
+            owner: PlayerId(0),
+            building: library,
+            techId: "civ_1".into(),
+        }]);
+        for _ in 0..400 {
+            world.step(&[]);
+        }
         let ownedAfter = world
             .territory
             .owners()
@@ -2860,6 +3607,14 @@ mod tests {
         }
         let captured = world.city(enemyCity.id).unwrap();
         assert_eq!(captured.owner, PlayerId(0), "cidade deve ser capturada ao chegar em 0 HP");
+        let (cityId, center) = (captured.id, captured.buildingId);
+        assert_eq!(world.building(center).unwrap().founder, Some(PlayerId(1)));
+        // Mudando de mãos outra vez, a origem continua a mesma; o que o novo dono ergue é dele.
+        let own = world.spawnCompletedBuilding(PlayerId(0), "tower", (2, 2), None).unwrap();
+        world.transferCity(cityId, PlayerId(1));
+        world.transferCity(cityId, PlayerId(0));
+        assert_eq!(world.building(center).unwrap().founder, Some(PlayerId(1)));
+        assert_eq!(world.building(own).unwrap().founder, None);
         assert_eq!(world.winner, Some(PlayerId(0)));
     }
 
@@ -2877,11 +3632,16 @@ mod tests {
         };
 
         // Pesquisa 2 tecnologias -> habilita Era Clássica.
+        let library = spawnLibrary(&mut world);
         world.step(&[
-            Command::ResearchTech { owner: PlayerId(0), techId: "mil_1".into() },
-            Command::ResearchTech { owner: PlayerId(0), techId: "civ_1".into() },
+            Command::ResearchTech { owner: PlayerId(0), building: library, techId: "mil_1".into() },
+            Command::ResearchTech { owner: PlayerId(0), building: library, techId: "civ_1".into() },
         ]);
-        assert!(world.canAdvanceAge(PlayerId(0)));
+        assert!(!world.canAdvanceAge(PlayerId(0), library), "pesquisas levam tempo");
+        for _ in 0..800 {
+            world.step(&[]);
+        }
+        assert!(world.canAdvanceAge(PlayerId(0), library));
         let infBefore = world
             .units
             .iter()
@@ -2889,7 +3649,11 @@ mod tests {
             .unwrap()
             .maxHp;
 
-        world.step(&[Command::AdvanceAge { owner: PlayerId(0) }]);
+        world.step(&[Command::AdvanceAge { owner: PlayerId(0), building: library }]);
+        assert_eq!(world.player(PlayerId(0)).unwrap().age, 0);
+        for _ in 0..600 {
+            world.step(&[]);
+        }
         assert_eq!(world.player(PlayerId(0)).unwrap().age, 1);
 
         let infAfter = world
@@ -2933,7 +3697,7 @@ mod tests {
     #[test]
     fn farmersWorkInsideFarmAndLumberjacksChopForest() {
         let data = GameData::loadDefault();
-        let map = MapGrid::generate(64, 64, 42);
+        let map = MapGrid::generate(MapKind::Plains, 64, 64, 42);
         let mut world = SimWorld::newMatch(map, data, "roma", "grecia");
 
         // 1. Fazendeiro entra DENTRO do footprint da fazenda e anima Farming.
@@ -3001,16 +3765,85 @@ mod tests {
     }
 
     #[test]
+    fn minersWorkAtTheirOwnRocksAroundTheMine() {
+        // Chegando por qualquer lado, inclusive com um dos postos ocupado por outra construção.
+        for (dx, dy) in [(8, 0), (-8, 0), (0, 8), (0, -8), (7, 7), (-7, -7)] {
+            for crowded in [false, true] {
+                let mut world =
+                    SimWorld::newMatch(MapGrid::new(64, 64), GameData::loadDefault(), "roma", "grecia");
+                let owner = PlayerId(0);
+                let mineId = world.spawnCompletedBuilding(owner, "mine", (32, 32), None).unwrap();
+                if crowded {
+                    world.spawnCompletedBuilding(owner, "tower", (34, 32), None).unwrap();
+                }
+                let miners: Vec<UnitId> = (0..3)
+                    .map(|i| {
+                        let start = Vec2Fx::tileCenter((33 + dx + i % 2) as u32, (33 + dy + i / 2) as u32);
+                        world.spawnUnitInternal(owner, "citizen", start)
+                    })
+                    .collect();
+                world.step(&[Command::GatherAt { owner, units: miners.clone(), tile: (32, 32) }]);
+                for _ in 0..400 {
+                    world.step(&[]);
+                }
+                let mine = world.building(mineId).unwrap();
+                let mut rocks = Vec::new();
+                for &id in &miners {
+                    let u = world.unit(id).unwrap();
+                    let (spot, rock) = world.mineWorkSpot(mine, id).unwrap();
+                    assert!(u.pos.distance(spot) <= fxFromHundredths(25), "{dx},{dy} {crowded}: {:?}", u.pos);
+                    assert_eq!(u.workAnim, WorkAnim::Mining);
+                    assert_eq!(u.facing, (rock - u.pos).normalizeOrZero(), "de frente para a pedra");
+                    rocks.push(rock);
+                }
+                assert!(rocks[0] != rocks[1] && rocks[1] != rocks[2] && rocks[0] != rocks[2]);
+            }
+        }
+    }
+
+    #[test]
+    fn scholarsTeachAndLearnInsideTheUniversity() {
+        for (dx, dy) in [(8, 0), (-8, 0), (0, 8), (0, -8), (7, 7), (-7, -7)] {
+            let mut world =
+                SimWorld::newMatch(MapGrid::new(64, 64), GameData::loadDefault(), "roma", "grecia");
+            let owner = PlayerId(0);
+            let id = world.spawnCompletedBuilding(owner, "library", (32, 32), None).unwrap();
+            let scholars: Vec<UnitId> = (0..3)
+                .map(|i| {
+                    let start = Vec2Fx::tileCenter((33 + dx + i % 2) as u32, (33 + dy + i / 2) as u32);
+                    world.spawnUnitInternal(owner, "citizen", start)
+                })
+                .collect();
+            world.step(&[Command::GatherAt { owner, units: scholars.clone(), tile: (32, 32) }]);
+            for _ in 0..400 {
+                world.step(&[]);
+            }
+            let library = world.building(id).unwrap();
+            let anims: Vec<WorkAnim> = scholars
+                .iter()
+                .map(|&u| {
+                    let unit = world.unit(u).unwrap();
+                    let (tx, ty) = world.posToTile(unit.pos);
+                    assert!(library.occupiesTile(tx, ty), "{dx},{dy}: dentro da sala, não na porta");
+                    unit.workAnim
+                })
+                .collect();
+            assert_eq!(anims, [WorkAnim::Teaching, WorkAnim::Learning, WorkAnim::Learning]);
+            assert!(!world.isTileWalkable(33, 33) && world.isTileWalkable(34, 34), "só o prédio bloqueia");
+        }
+    }
+
+    #[test]
     fn phase8AiExpandsEconomicallyTrainsAndAttacks() {
         let data = GameData::loadDefault();
-        let map = MapGrid::generate(64, 64, 42);
+        let map = MapGrid::generate(MapKind::Plains, 64, 64, 42);
         let mut world = SimWorld::newMatchWithAi(map, data, "roma", "grecia", AiDifficulty::Hard);
         let startBuildings = world.buildings.iter().filter(|b| b.owner == PlayerId(1)).count();
         let startUnits = world.units.iter().filter(|u| u.owner == PlayerId(1)).count();
 
-        // Simula 90 segundos (1800 ticks) de IA ativa.
+        // Simula 150 segundos (3000 ticks) de IA ativa: ela ainda precisa erguer o Quartel.
         let mut sawAttackOrder = false;
-        for _ in 0..1800 {
+        for _ in 0..3000 {
             world.step(&[]);
             if world.units.iter().any(|u| {
                 u.owner == PlayerId(1)
@@ -3029,10 +3862,60 @@ mod tests {
         assert!(sawAttackOrder, "IA deve lançar ondas de ataque contra o jogador");
     }
 
+    /// Prédios não podem fechar a única passagem do mapa, nem prender uma unidade num canto.
+    #[test]
+    fn buildingsCannotSealPassages() {
+        let mut map = MapGrid::new(48, 48);
+        for y in 0..48 {
+            // Muro com uma passagem de dois tiles no território do jogador 0.
+            if y != 36 && y != 37 {
+                map.setTile(18, y, TerrainType::Water);
+            }
+        }
+        let mut world = SimWorld::newMatch(map, GameData::loadDefault(), "roma", "grecia");
+        let gap = (18, 36);
+        world.playerMut(PlayerId(0)).unwrap().resources =
+            ResourceBundle { food: 5000, wood: 5000, metal: 5000, wealth: 5000, knowledge: 5000 };
+        assert_eq!(world.territory.ownerAtTile(gap.0, gap.1), Some(PlayerId(0)));
+        assert!(!world.canPlaceBuilding(PlayerId(0), "lumber_camp", gap, None), "fecharia a passagem");
+        // Uma torre de 1 tile ainda deixa a outra metade aberta; a segunda fecharia.
+        assert!(world.canPlaceBuilding(PlayerId(0), "tower", gap, None));
+        world.spawnCompletedBuilding(PlayerId(0), "tower", gap, None);
+        assert!(!world.canPlaceBuilding(PlayerId(0), "tower", (18, 37), None));
+    }
+
+    /// Dois impérios da IA fundam várias cidades e chegam a se enfrentar em todos os mapas.
+    #[test]
+    fn aiEmpiresGrowSeveralCitiesOnEveryMap() {
+        let play = |kind: MapKind| {
+            let map = MapGrid::generate(kind, 128, 128, 7);
+            let data = GameData::loadDefault();
+            let mut world = SimWorld::newMatchWithAi(map, data, "roma", "grecia", AiDifficulty::Hard);
+            world.players[0].aiDifficulty = Some(AiDifficulty::Hard);
+            let mut most = [0; 2];
+            let mut fought = false;
+            // Vinte minutos de partida.
+            for _ in 0..24_000 {
+                world.step(&[]);
+                for (id, count) in most.iter_mut().enumerate() {
+                    *count = (*count).max(world.cityCount(PlayerId(id as u8)));
+                }
+                fought |= !world.combatEvents.is_empty();
+            }
+            assert!(most.iter().all(|&n| n >= 2) && most[0] + most[1] >= 5, "{kind:?}: {most:?}");
+            assert!(fought, "{kind:?}: exércitos não se encontraram");
+        };
+        std::thread::scope(|scope| {
+            for kind in MapKind::ALL {
+                scope.spawn(move || play(kind));
+            }
+        });
+    }
+
     #[test]
     fn phase9SaveAndLoadPreservesExactDeterminism() {
         let data = GameData::loadDefault();
-        let map = MapGrid::generate(48, 48, 42);
+        let map = MapGrid::generate(MapKind::Plains, 48, 48, 42);
         let mut original =
             SimWorld::newMatchWithAi(map, data.clone(), "egito", "persia", AiDifficulty::Normal);
         for _ in 0..240 {
@@ -3055,7 +3938,7 @@ mod tests {
     #[test]
     fn workerLimitsCityCapsMarketAnimationAndRepairWork() {
         let data = GameData::loadDefault();
-        let map = MapGrid::generate(64, 64, 42);
+        let map = MapGrid::generate(MapKind::Plains, 64, 64, 42);
         let mut world = SimWorld::newMatch(map, data, "roma", "grecia");
         world.playerMut(PlayerId(0)).unwrap().resources = ResourceBundle {
             food: 2000,
@@ -3110,12 +3993,7 @@ mod tests {
         assert!(sawMarketInside, "funcionario do mercado deve trabalhar dentro do mercado com animacao");
 
         // 3. Reforma/reparo restaura HP de prédio danificado.
-        let barracksId = world
-            .buildings
-            .iter()
-            .find(|b| b.owner == PlayerId(0) && b.kind == "barracks")
-            .unwrap()
-            .id;
+        let barracksId = spawnBarracks(&mut world);
         let bIdx = world.buildings.iter().position(|b| b.id == barracksId).unwrap();
         world.buildings[bIdx].hp = 100;
         world.step(&[Command::RepairBuilding {
@@ -3132,7 +4010,7 @@ mod tests {
     #[test]
     fn phase10NavalAndAirDomainsWork() {
         let data = GameData::loadDefault();
-        let map = MapGrid::generate(64, 64, 42);
+        let map = MapGrid::generate(MapKind::Plains, 64, 64, 42);
         let mut world = SimWorld::newMatch(map, data, "roma", "grecia");
         let cap = world.cities.iter().find(|c| c.owner == PlayerId(0)).unwrap().centerTile;
         // Garante enseada costeira com praia acessível ao lado da capital do jogador 0.
@@ -3197,5 +4075,399 @@ mod tests {
         }
         let airPos = world.unit(airId).unwrap().pos;
         assert!(airPos.distance(Vec2Fx::fromInts(50, 50)) < Fx::from_num(2));
+    }
+
+    #[test]
+    fn cancelTrainingRefundsAndKeepsTheRestOfTheQueue() {
+        let me = PlayerId(0);
+        let mut world = SimWorld::newMatch(MapGrid::new(48, 48), GameData::loadDefault(), "roma", "grecia");
+        // Sem trabalhadores, os recursos só mudam pelos comandos.
+        world.units.clear();
+        let start = ResourceBundle { food: 2000, wood: 2000, metal: 2000, wealth: 2000, knowledge: 2000 };
+        world.playerMut(me).unwrap().resources = start;
+        let building = spawnBarracks(&mut world);
+        let train = |kind: &str| Command::TrainUnit { owner: me, building, unitKind: kind.into() };
+        let cancel = |owner, index, kind: &str| Command::CancelTraining { owner, building, index, unitKind: kind.into() };
+        world.step(&[train("infantry"), train("archer"), train("infantry")]);
+        let kinds = |w: &SimWorld| -> Vec<String> {
+            w.building(building).unwrap().trainQueue.iter().map(|t| t.unitKind.clone()).collect()
+        };
+        assert_eq!(kinds(&world), ["infantry", "archer", "infantry"]);
+
+        // Adversário, posição inexistente e tipo que não confere são ignorados.
+        world.step(&[cancel(PlayerId(1), 0, "infantry"), cancel(me, 9, "infantry"), cancel(me, 1, "infantry")]);
+        assert_eq!(kinds(&world).len(), 3);
+
+        world.step(&[cancel(me, 1, "archer")]);
+        assert_eq!(kinds(&world), ["infantry", "infantry"]);
+        // Cancelar a atual: a próxima começa do zero.
+        world.step(&[cancel(me, 0, "infantry")]);
+        let next = &world.building(building).unwrap().trainQueue[0];
+        assert!(next.remainingTicks + 1 >= next.totalTicks);
+        world.step(&[cancel(me, 0, "infantry")]);
+        assert!(kinds(&world).is_empty());
+        // A fila para no limite e só cobra o que entrou.
+        world.step(&vec![train("infantry"); TRAIN_QUEUE_LIMIT + 3]);
+        assert_eq!(kinds(&world).len(), TRAIN_QUEUE_LIMIT);
+        world.step(&vec![cancel(me, 0, "infantry"); TRAIN_QUEUE_LIMIT]);
+        assert_eq!(world.player(me).unwrap().resources, start, "todo o custo volta");
+    }
+
+    #[test]
+    fn demolitionTakesTimeCanBeCancelledAndRefundsTheQueue() {
+        let me = PlayerId(0);
+        let mut world = SimWorld::newMatch(MapGrid::new(96, 96), GameData::loadDefault(), "roma", "grecia");
+        world.units.clear();
+        let start = ResourceBundle { food: 2000, wood: 2000, metal: 2000, wealth: 2000, knowledge: 2000 };
+        world.playerMut(me).unwrap().resources = start;
+        let barracks = spawnBarracks(&mut world);
+        let barracks = world.building(barracks).unwrap().clone();
+        let order = |owner, building, start| Command::Demolish { owner, building, start };
+        let train = Command::TrainUnit { owner: me, building: barracks.id, unitKind: "infantry".into() };
+
+        // Adversário não demole; durante a demolição o treino para e não aceita mais nada.
+        world.step(&[order(PlayerId(1), barracks.id, true), train.clone(), train.clone()]);
+        assert!(world.building(barracks.id).unwrap().demolition.is_none());
+        world.step(&[order(me, barracks.id, true), train]);
+        let left = world.building(barracks.id).unwrap().trainQueue[0].remainingTicks;
+        for _ in 0..20 {
+            world.step(&[]);
+        }
+        let b = world.building(barracks.id).unwrap();
+        assert_eq!((b.trainQueue.len(), b.trainQueue[0].remainingTicks), (2, left));
+
+        // Cancelada, o treino volta de onde parou.
+        world.step(&[order(me, barracks.id, false)]);
+        let b = world.building(barracks.id).unwrap();
+        assert!(b.demolition.is_none() && b.trainQueue[0].remainingTicks < left);
+
+        world.step(&[order(me, barracks.id, true)]);
+        let total = world.building(barracks.id).unwrap().demolition.unwrap().totalTicks;
+        for _ in 0..total - 2 {
+            world.step(&[]);
+        }
+        assert!(world.building(barracks.id).is_some(), "ainda de pé");
+        world.step(&[]);
+        assert!(world.building(barracks.id).is_none());
+        assert!(world.isTileWalkable(barracks.tile.0, barracks.tile.1), "terreno liberado");
+        assert_eq!(world.player(me).unwrap().resources, start, "a fila é devolvida");
+
+        // A última cidade fica; com duas demolições ao mesmo tempo, sobra uma.
+        let capital = world.cities[0].buildingId;
+        world.step(&[order(me, capital, true)]);
+        assert!(world.building(capital).unwrap().demolition.is_none());
+        let (x, y) = world.cities[0].centerTile;
+        let second = world.spawnCompletedBuilding(me, "city_center", (x + 14, y), None).unwrap();
+        world.step(&[order(me, capital, true), order(me, second, true)]);
+        for _ in 0..400 {
+            world.step(&[]);
+        }
+        assert_eq!(world.cityCount(me), 1);
+        assert!(world.buildings.iter().all(|b| b.demolition.is_none()));
+    }
+
+    #[test]
+    fn minesAndLumberCampsWorkOutsideTheEmpireWithLowerYield() {
+        let me = PlayerId(0);
+        let mut world = SimWorld::newMatch(MapGrid::new(128, 128), GameData::loadDefault(), "grecia", "egito");
+        world.units.clear();
+        world.playerMut(me).unwrap().resources =
+            ResourceBundle { food: 5000, wood: 5000, metal: 0, wealth: 5000, knowledge: 5000 };
+        let (x, y) = world.cities[0].centerTile;
+        let enemy = world.cities[1].centerTile;
+        // Capital grega: alcance 16, fronteira 20. O centro do prédio 2x2 fica em +1.
+        let step = |d: u32| if x < 64 { (x + d - 1, y - 1) } else { (x - d - 1, y - 1) };
+        for kind in ["mine", "lumber_camp"] {
+            assert!([12, 18, 26].iter().all(|&d| world.canPlaceBuilding(me, kind, step(d), None)), "{kind}");
+            assert!(!world.canPlaceBuilding(me, kind, (enemy.0 - 9, enemy.1), None), "{kind} em solo inimigo");
+        }
+        assert!(!world.canPlaceBuilding(me, "farm", step(26), None), "fazenda continua só no império");
+
+        for (distance, wanted) in [(12, 72), (18, 61), (26, 48)] {
+            let mine = world.spawnCompletedBuilding(me, "mine", step(distance), None).unwrap();
+            let center = world.building(mine).unwrap().centerPos();
+            let miners: Vec<_> = (0..3).map(|_| world.spawnUnitInternal(me, "citizen", center)).collect();
+            world.step(&[Command::GatherAt { owner: me, units: miners, tile: step(distance) }]);
+            for _ in 0..60 {
+                world.step(&[]);
+            }
+            assert_eq!(world.player(me).unwrap().gatherRates.metal, wanted, "a {distance} tiles");
+            world.units.clear();
+            world.removeBuildings(&[mine]);
+        }
+    }
+
+    #[test]
+    fn citizensRunQueuedTasksInOrder() {
+        let me = PlayerId(0);
+        let mut world = SimWorld::newMatch(MapGrid::new(96, 96), GameData::loadDefault(), "grecia", "roma");
+        world.units.clear();
+        let start = ResourceBundle { food: 2000, wood: 2000, metal: 2000, wealth: 2000, knowledge: 2000 };
+        world.playerMut(me).unwrap().resources = start;
+        let (x, y) = world.cities[0].centerTile;
+        let id = world.spawnUnitInternal(me, "citizen", Vec2Fx::tileCenter(x, y - 5));
+        let queue = |command| Command::Queue { command: Box::new(command) };
+        let build = |kind: &str, tile| Command::ConstructBuilding {
+            owner: me, builders: vec![id], kind: kind.into(), tile, wonderId: None,
+        };
+        let walk = |tile: (u32, u32)| Command::MoveUnits {
+            owner: me, units: vec![id], target: Vec2Fx::tileCenter(tile.0, tile.1), formation: FormationKind::Box,
+        };
+        let (farm, mine, goal) = ((x + 4, y - 8), (x - 6, y - 8), (x, y - 10));
+        world.step(&[queue(build("farm", farm)), queue(build("mine", mine)), queue(walk(goal))]);
+        // As duas obras já estão fundadas e pagas; o cidadão começa pela primeira.
+        let at = |w: &SimWorld, t: (u32, u32)| w.buildingAtTile(t.0, t.1).unwrap().clone();
+        let (farmId, mineId) = (at(&world, farm).id, at(&world, mine).id);
+        assert_eq!(world.player(me).unwrap().resources.wood, start.wood - 65 - 75);
+        assert_eq!(world.unit(id).unwrap().order, UnitOrder::Build(farmId));
+        assert_eq!(world.unit(id).unwrap().tasks.len(), 2);
+        let mut seen = Vec::new();
+        for _ in 0..1200 {
+            world.step(&[]);
+            let order = world.unit(id).unwrap().order.clone();
+            if seen.last() != Some(&order) {
+                seen.push(order);
+            }
+        }
+        assert!(at(&world, farm).isComplete() && at(&world, mine).isComplete());
+        assert!(
+            matches!(seen[..], [UnitOrder::Build(a), UnitOrder::Build(b), UnitOrder::Move { .. }, UnitOrder::Idle] if a == farmId && b == mineId),
+            "{seen:?}"
+        );
+        assert!(world.unit(id).unwrap().pos.distance(Vec2Fx::tileCenter(goal.0, goal.1)) < Fx::from_num(2));
+
+        // Coleta no meio da fila dura um tempo e dá lugar à próxima; no fim da fila, continua.
+        let gather = |tile| Command::GatherAt { owner: me, units: vec![id], tile };
+        world.step(&[queue(gather(farm)), queue(gather(mine))]);
+        let working = |w: &SimWorld| match w.unit(id).unwrap().order {
+            UnitOrder::Gather { building, .. } => building,
+            _ => None,
+        };
+        for _ in 0..200 {
+            world.step(&[]);
+        }
+        assert_eq!(working(&world), Some(farmId));
+        for _ in 0..1500 {
+            world.step(&[]);
+        }
+        assert_eq!(working(&world), Some(mineId));
+
+        // Uma ordem comum esvazia a fila; tarefa sem sentido é pulada.
+        world.step(&[queue(walk(goal)), queue(gather(farm))]);
+        world.step(&[walk((x, y - 6))]);
+        assert!(world.unit(id).unwrap().tasks.is_empty());
+        let done = Command::RepairBuilding { owner: me, builders: vec![id], target: farmId };
+        for _ in 0..200 {
+            world.step(&[]);
+        }
+        world.step(&[queue(done), queue(gather(mine))]);
+        assert_eq!(working(&world), Some(mineId));
+    }
+
+    #[test]
+    fn millBoostsTheFarmsOfItsCityAndResearchesByAge() {
+        let me = PlayerId(0);
+        let mut world = SimWorld::newMatch(MapGrid::new(128, 128), GameData::loadDefault(), "roma", "egito");
+        world.units.clear();
+        world.playerMut(me).unwrap().resources =
+            ResourceBundle { food: 9000, wood: 9000, metal: 9000, wealth: 9000, knowledge: 9000 };
+        let (x, y) = world.cities[0].centerTile;
+        // Cinco fazendas com um fazendeiro em cada; a do começo da partida conta.
+        for i in 0..4 {
+            world.spawnCompletedBuilding(me, "farm", (x - 8 + i * 4, y + 6), None).unwrap();
+        }
+        let farms: Vec<_> = world.buildings.iter().filter(|b| b.owner == me && b.kind == "farm").cloned().collect();
+        assert_eq!(farms.len(), 5);
+        for f in &farms {
+            let farmer = world.spawnUnitInternal(me, "citizen", f.centerPos());
+            world.step(&[Command::GatherAt { owner: me, units: vec![farmer], tile: f.centerTile() }]);
+        }
+        let run = |w: &mut SimWorld, ticks: u32| {
+            for _ in 0..ticks {
+                w.step(&[]);
+            }
+            w.player(me).unwrap().gatherRates.food
+        };
+        assert_eq!(run(&mut world, 60), 95, "sem moinho, 120 esbarram no limite da cidade");
+
+        let mill = world.spawnCompletedBuilding(me, "mill", (x + 5, y - 7), None).unwrap();
+        assert_eq!(run(&mut world, 60), 144, "120 + 20%, com limite 95 + 50");
+        assert!(!world.canPlaceBuilding(me, "mill", (x - 8, y - 7), None), "um por cidade");
+        // Noutra cidade o moinho desta não ajuda.
+        let far = (x + 30, y);
+        world.spawnCompletedBuilding(me, "city_center", far, None).unwrap();
+        assert_eq!(world.efficiencyPct(me, "farm", (far.0 + 4, far.1)), 100);
+        assert_eq!(world.efficiencyPct(me, "farm", (x + 4, y)), 120);
+        assert_eq!(world.efficiencyPct(me, "lumber_camp", (x + 4, y)), 100, "só o recurso dele");
+
+        // Cada construção pesquisa só as suas técnicas, na era certa, e elas não contam para as eras.
+        let library = spawnLibrary(&mut world);
+        assert!(!world.canResearchTech(me, library, "food_1") && !world.canResearchTech(me, mill, "com_1"));
+        assert!(!world.canAdvanceAge(me, mill));
+        assert!(world.canResearchTech(me, mill, "food_1") && !world.canResearchTech(me, mill, "food_2"));
+        world.step(&[Command::ResearchTech { owner: me, building: mill, techId: "food_1".into() }]);
+        assert_eq!(run(&mut world, 360), 158, "144 + 10%, com limite 145 + 10%");
+        assert_eq!(world.player(me).unwrap().libraryTechs(&world.data), 0);
+        world.playerMut(me).unwrap().age = 1;
+        assert!(world.canResearchTech(me, mill, "food_2"));
+
+        world.step(&[Command::Demolish { owner: me, building: mill, start: true }]);
+        assert!(run(&mut world, 120) < 158, "sem moinho, o bônus da cidade acaba");
+    }
+
+    #[test]
+    fn rallyPointReceivesTrainedUnits() {
+        let data = GameData::loadDefault();
+        let me = PlayerId(0);
+        let mut world = SimWorld::newMatch(MapGrid::new(48, 48), data, "roma", "grecia");
+        world.playerMut(me).unwrap().resources =
+            ResourceBundle { food: 2000, wood: 2000, metal: 2000, wealth: 2000, knowledge: 2000 };
+        let find = |w: &SimWorld, owner: PlayerId, kind: &str| {
+            w.buildings.iter().find(|b| b.owner == owner && b.kind == kind).unwrap().clone()
+        };
+        let barracks = spawnBarracks(&mut world);
+        let barracks = world.building(barracks).unwrap().clone();
+        let city = find(&world, me, "city_center");
+        let farm = find(&world, me, "farm");
+        let first = world.nextUnitId;
+        // Libera as vagas da fazenda, que começa lotada.
+        world.units.iter_mut().for_each(|u| u.order = UnitOrder::Idle);
+        let rally = barracks.centerPos() + Vec2Fx::fromInts(0, 8);
+        let set = |owner, building, target| Command::SetRallyPoint { owner, building, target };
+
+        // O adversário não mexe no ponto alheio e a fazenda, que não treina, não aceita um.
+        world.step(&[set(PlayerId(1), barracks.id, Some(rally)), set(me, farm.id, Some(rally))]);
+        assert!(world.buildings.iter().all(|b| b.rallyPoint.is_none()));
+
+        let before = world.checksum();
+        let mut other = world.clone();
+        world.step(&[set(me, barracks.id, Some(rally)), set(me, city.id, Some(farm.centerPos()))]);
+        other.step(&[]);
+        assert_ne!(world.checksum(), other.checksum());
+        assert_ne!(world.checksum(), before);
+
+        let train = |building, kind: &str| Command::TrainUnit { owner: me, building, unitKind: kind.into() };
+        world.step(&[
+            train(barracks.id, "infantry"),
+            train(barracks.id, "infantry"),
+            train(barracks.id, "infantry"),
+            train(city.id, "citizen"),
+        ]);
+        for _ in 0..900 {
+            world.step(&[]);
+        }
+        let new: Vec<_> = world.units.iter().filter(|u| u.owner == me && u.id.0 >= first).collect();
+        let soldiers: Vec<_> = new.iter().filter(|u| u.class == UnitClass::Infantry).collect();
+        assert_eq!(soldiers.len(), 3);
+        for (i, a) in soldiers.iter().enumerate() {
+            assert!(a.pos.distance(rally) < Fx::from_num(2), "tropa deve chegar ao ponto de encontro");
+            for b in &soldiers[i + 1..] {
+                assert!(a.pos.distance(b.pos) > Fx::from_num(3) / Fx::from_num(10), "tropas empilhadas");
+            }
+        }
+        let citizen = new.iter().find(|u| u.class == UnitClass::Citizen).unwrap();
+        assert!(matches!(citizen.order, UnitOrder::Gather { .. }), "cidadão deve ir trabalhar");
+
+        world.step(&[set(me, barracks.id, None)]);
+        assert!(world.building(barracks.id).unwrap().rallyPoint.is_none());
+    }
+
+    #[test]
+    fn libraryQueuesResearchInOrder() {
+        let data = GameData::loadDefault();
+        let me = PlayerId(0);
+        let mut world = SimWorld::newMatch(MapGrid::new(64, 64), data, "grecia", "roma");
+        world.players[0].age = 1;
+        world.players[0].resources =
+            ResourceBundle { food: 5000, wood: 5000, metal: 5000, wealth: 5000, knowledge: 5000 };
+        let barracks = spawnBarracks(&mut world);
+        let library = spawnLibrary(&mut world);
+        let research = |owner, building, id: &str| Command::ResearchTech { owner, building, techId: id.into() };
+        let food = world.players[0].resources.food;
+
+        // Só a Biblioteca do próprio jogador pesquisa; mil_2 espera mil_1 na mesma fila; sem repetição.
+        world.step(&[
+            research(me, barracks, "mil_1"),
+            research(PlayerId(1), library, "mil_1"),
+            research(me, library, "mil_2"),
+            research(me, library, "mil_1"),
+            research(me, library, "mil_1"),
+            research(me, library, "mil_2"),
+        ]);
+        let queue: Vec<_> =
+            world.building(library).unwrap().researchQueue.iter().map(|r| r.id.clone()).collect();
+        assert_eq!(queue, ["mil_1", "mil_2"]);
+        assert!(world.players[0].resources.food < food, "cobra ao entrar na fila");
+
+        let area = |w: &SimWorld| w.territory.owners().iter().filter(|&&o| o == Some(me)).count();
+        let before = area(&world);
+        for _ in 0..398 {
+            world.step(&[]);
+        }
+        assert!(world.players[0].researchedTechs.is_empty());
+        world.step(&[]);
+        assert!(world.players[0].researchedTechs.contains("mil_1"));
+        let first = area(&world);
+        assert!(first > before, "pesquisa militar amplia a fronteira");
+        for _ in 0..700 {
+            world.step(&[]);
+        }
+        assert!(world.players[0].researchedTechs.contains("mil_2"));
+        assert!(area(&world) > first);
+    }
+
+    #[test]
+    fn newCitiesStayInsideTheEmpireAndCapitalReachesFarther() {
+        let data = GameData::loadDefault();
+        let me = PlayerId(0);
+        let mut world = SimWorld::newMatch(MapGrid::new(96, 96), data, "grecia", "roma");
+        world.players[0].resources =
+            ResourceBundle { food: 5000, wood: 5000, metal: 5000, wealth: 5000, knowledge: 5000 };
+        let capital = world.cities[0].clone();
+        assert!(SimWorld::isCapital(&capital));
+        let (x, y) = capital.centerTile;
+        // `tile` é o canto; o centro do prédio 3x3 fica em +1.
+        let corner = |dx: i32, dy: i32| ((x as i32 + dx - 1) as u32, (y as i32 + dy - 1) as u32);
+        let step = if x < 48 { 1 } else { -1 };
+        assert!(world.canPlaceBuilding(me, "city_center", corner(12 * step, 0), None));
+        // Alcance 16 e fronteira 25% além, em 20.
+        assert!(world.canPlaceBuilding(me, "city_center", corner(18 * step, 0), None), "além da cidade");
+        assert!(!world.canPlaceBuilding(me, "city_center", corner(20 * step, 0), None), "canto fora");
+        assert!(!world.canPlaceBuilding(me, "city_center", corner(28 * step, 0), None), "fora do império");
+        assert!(!world.canPlaceBuilding(me, "city_center", corner(8 * step, 0), None), "perto demais");
+
+        world.spawnCompletedBuilding(me, "city_center", corner(12 * step, 0), None).unwrap();
+        world.recomputeTerritory();
+        let city = world.cities.last().unwrap().clone();
+        assert!(!SimWorld::isCapital(&city));
+        assert_eq!((world.cityRadius(&capital), world.cityRadius(&city)), (16, 10));
+        // Conquistada, a capital vira cidade comum; retomada, volta a ser capital.
+        world.transferCity(capital.id, PlayerId(1));
+        assert_eq!(world.cityRadius(&world.cities[0]), 10);
+        world.transferCity(capital.id, me);
+        assert_eq!(world.cityRadius(&world.cities[0]), 16);
+    }
+
+    #[test]
+    fn citiesGetUniqueNamesAndHistoricalCapitals() {
+        let found = |seed: u64, count: u32| {
+            let map = MapGrid::generate(MapKind::Plains, 96, 96, seed);
+            // Dois impérios gregos: disputam os mesmos nomes.
+            let mut world = SimWorld::newMatch(map, GameData::loadDefault(), "grecia", "grecia");
+            for i in 0..count {
+                world.spawnCompletedBuilding(PlayerId((i % 2) as u8), "city_center", (i % 30 * 3, i / 30 * 3), None);
+            }
+            world.cities.iter().map(|c| c.name.clone()).collect::<Vec<_>>()
+        };
+        let names = found(1, 70);
+        assert_eq!(names[0], "Atenas");
+        assert_eq!(names.iter().collect::<BTreeSet<_>>().len(), names.len(), "{names:?}");
+        assert_eq!(names, found(1, 70), "mesma semente, mesmos nomes");
+        assert_ne!(names[2..6], found(2, 4)[2..], "sementes diferentes variam");
+
+        let capitals = ["roma", "egito", "persia", "china"].map(|n| {
+            SimWorld::newMatch(MapGrid::new(48, 48), GameData::loadDefault(), n, "grecia").cities[0].name.clone()
+        });
+        assert_eq!(capitals, ["Roma", "Mênfis", "Persépolis", "Chang'an"]);
     }
 }

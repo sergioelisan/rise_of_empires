@@ -6,12 +6,11 @@ const SCALE = 2;
 const REFRESH_SECONDS = 0.1;
 /** Na ordem de `TERRAIN`. */
 const TERRAIN_COLORS: ByteRgb[] = [
-  [26, 76, 128], [194, 174, 122], [76, 128, 56], [38, 84, 38], [116, 132, 68], [146, 144, 142],
+  [74, 104, 118], [212, 190, 142], [150, 152, 96], [84, 104, 62], [168, 146, 92], [122, 106, 88],
 ];
 
-export function createMinimap(game: Game, ui: HTMLElement) {
+export function createMinimap(game: Game) {
   const canvas = h("canvas.minimap");
-  ui.append(canvas);
   const context = canvas.getContext("2d")!;
   let elapsed = REFRESH_SECONDS;
   let image = new ImageData(1, 1);
@@ -23,8 +22,9 @@ export function createMinimap(game: Game, ui: HTMLElement) {
   function onPointer(e: PointerEvent): void {
     if (game.mode !== "playing") return;
     if (e.buttons & 1) [game.camera.x, game.camera.z] = target(e);
-    else if (e.type === "pointerdown" && e.button === 2 && game.selectedUnits.length) {
-      game.moveSelected(...target(e));
+    else if (e.type === "pointerdown" && e.button === 2 && (game.selectedUnits.length || game.trainingBuilding)) {
+      if (game.selectedUnits.length) game.moveSelected(...target(e));
+      else game.setRally(...target(e));
       game.playSound("order");
     }
   }
@@ -62,7 +62,7 @@ export function createMinimap(game: Game, ui: HTMLElement) {
         const owner = game.owners[i];
         const fog = game.fogAt([tx, ty]);
         let color = TERRAIN_COLORS[tiles[i]];
-        if (fog === FOG.unexplored) color = [14, 18, 24];
+        if (fog === FOG.unexplored) color = [58, 44, 32];
         else if (owner !== NO_OWNER) {
           const nation = colorOf(owner);
           const border =
@@ -83,7 +83,7 @@ export function createMinimap(game: Game, ui: HTMLElement) {
       const color: ByteRgb = b.wonder !== null
         ? [248, 214, 68]
         : (colorOf(b.owner).map((c) => (b.city !== null ? c + 45 : c)) as ByteRgb);
-      const r = major ? 2 : 1;
+      const r = major ? 3 : 1;
       for (let dy = -r; dy <= r; dy++) {
         for (let dx = -r; dx <= r; dx++) set(bx * SCALE + 1 + dx, by * SCALE + 1 + dy, color);
       }
@@ -93,8 +93,7 @@ export function createMinimap(game: Game, ui: HTMLElement) {
       const mine = u.owner === game.localPlayer;
       if (!mine && !game.isVisible(u.x, u.y)) continue;
       const [x, y] = [Math.min(W - 1, Math.round(u.x * SCALE)), Math.min(H - 1, Math.round(u.y * SCALE))];
-      set(x, y, mine ? [255, 255, 255] : [255, 90, 90]);
-      set(Math.min(W - 1, x + 1), y, colorOf(u.owner));
+      for (let i = 0; i < 4; i++) set(x + (i % 2), y + (i >> 1), i % 2 ? colorOf(u.owner) : mine ? [255, 255, 255] : [255, 90, 90]);
     }
     context.putImageData(image, 0, 0);
 
@@ -104,14 +103,15 @@ export function createMinimap(game: Game, ui: HTMLElement) {
     const top = Math.max(0, Math.floor(z * SCALE - halfH)) + 0.5;
     const right = Math.min(W - 1, Math.floor(x * SCALE + halfW)) + 0.5;
     const bottom = Math.min(H - 1, Math.floor(z * SCALE + halfH)) + 0.5;
-    context.strokeStyle = "#f5f5f5";
+    context.strokeStyle = "#fff6dc";
+    context.lineWidth = 2;
     context.strokeRect(left, top, right - left, bottom - top);
   }
 
   return {
+    canvas,
     update(dt: number): void {
       const visible = game.mode === "playing" || game.mode === "paused";
-      canvas.hidden = !visible;
       elapsed += dt;
       if (!visible || elapsed < REFRESH_SECONDS) return;
       elapsed = 0;

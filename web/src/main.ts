@@ -6,8 +6,15 @@ import { h } from "./dom";
 import { Game, message } from "./game";
 import { createHud } from "./hud";
 import { bindHotkeys, createInput, trackKeys } from "./input";
+import { createLabels } from "./labels";
 import { createMenu } from "./menu";
 import { createMinimap } from "./minimap";
+import "@fontsource/old-standard-tt/latin-400.css";
+import "@fontsource/old-standard-tt/latin-400-italic.css";
+import "@fontsource/old-standard-tt/latin-700.css";
+import "@fontsource/playfair-display-sc/latin-700.css";
+import "@fontsource/playfair-display-sc/latin-900.css";
+import "@fontsource/unifrakturcook/latin-700.css";
 import "./style.css";
 import { createTerrain } from "./terrain";
 import { createUnits } from "./units";
@@ -58,12 +65,13 @@ function mount(game: Game): () => void {
   bindHotkeys(game, signal);
 
   const audio = createAudio(game);
-  const input = createInput(game, scene, view.camera, canvas, ui, signal);
-  const terrain = createTerrain(game, scene);
   const buildings = createBuildings(game, scene);
+  const input = createInput(game, scene, view.camera, canvas, ui, signal, buildings.pick);
+  const terrain = createTerrain(game, scene);
   const units = createUnits(game, scene);
-  const minimap = createMinimap(game, ui);
-  const hud = createHud(game, ui);
+  const minimap = createMinimap(game);
+  const labels = createLabels(game, view.camera, canvas, ui);
+  const hud = createHud(game, ui, minimap.canvas, input.selectIdleCitizen);
   const menu = createMenu(game, ui);
 
   function resize(): void {
@@ -98,6 +106,7 @@ function mount(game: Game): () => void {
     units.update(dt, now / 1000);
     aimSun();
     audio.update();
+    labels.update();
     minimap.update(dt);
     hud.update();
     menu.update();

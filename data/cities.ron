@@ -1,0 +1,77 @@
+// Banco de nomes de cidades e aldeias por civilização.
+// A capital recebe `capital`; cada cidade nova sorteia um nome de `cities` ou `villages` ainda não usado na partida.
+[
+    (
+        nation: "roma",
+        capital: "Roma",
+        cities: [
+            "Mediolano", "Cápua", "Óstia", "Ravena", "Pompeia", "Herculano", "Aquileia", "Neápolis", "Tarento",
+            "Brundísio", "Benevento", "Placência", "Cremona", "Patávio", "Verona", "Bonônia", "Arímino", "Lugduno",
+            "Nemauso", "Arelate", "Narbona", "Burdígala", "Lutécia", "Augusta dos Tréveros", "Colônia Agripina",
+            "Mogontíaco", "Londínio", "Eboraco", "Camuloduno", "Aquinco", "Vindobona", "Carnunto", "Singiduno",
+            "Tarraco", "Emérita Augusta", "Itálica", "Córduba", "Gades", "Olisipo", "Bracara Augusta", "Cartago",
+            "Léptis Magna", "Volubilis", "Timgad",
+        ],
+        villages: [
+            "Alba Longa", "Veios", "Túsculo", "Preneste", "Tíbur", "Gábios", "Lanúvio", "Arícia", "Árdea", "Lavínio",
+            "Fidenas", "Cures", "Arpino", "Bovilas", "Vindolanda", "Conímbriga", "Vipasca", "Boscoreale",
+        ],
+    ),
+    (
+        nation: "grecia",
+        capital: "Atenas",
+        cities: [
+            "Esparta", "Corinto", "Tebas", "Argos", "Rodes", "Delfos", "Olímpia", "Mégara", "Micenas", "Tirinto",
+            "Pilos", "Cálcis", "Erétria", "Egina", "Plateias", "Sícion", "Élis", "Tegeia", "Mantineia", "Megalópolis",
+            "Messene", "Larissa", "Feras", "Pela", "Anfípolis", "Olinto", "Potideia", "Tessalônica", "Abdera",
+            "Bizâncio", "Mitilene", "Quios", "Samos", "Mileto", "Éfeso", "Esmirna", "Halicarnasso", "Cnossos",
+            "Gortina", "Cirene", "Siracusa", "Crotona", "Síbaris",
+        ],
+        villages: [
+            "Maratona", "Elêusis", "Acarnas", "Deceleia", "Bráuron", "Súnio", "Ramnunte", "Ascra", "Leuctras",
+            "Queroneia", "Orcômeno", "Nemeia", "Epidauro", "Amiclas", "Gítio", "Helos", "Áulis", "Tânagra",
+        ],
+    ),
+    (
+        nation: "egito",
+        capital: "Mênfis",
+        cities: [
+            "Tebas", "Heliópolis", "Alexandria", "Abidos", "Saís", "Tânis", "Bubástis", "Ávaris", "Pi-Ramsés",
+            "Aquetáton", "Hermópolis", "Heracleópolis", "Crocodilópolis", "Elefantina", "Siena", "Edfu", "Esna",
+            "Dendera", "Coptos", "Hieracômpolis", "Nagada", "Tinis", "Licópolis", "Náucratis", "Pelúsio", "Buto",
+            "Mendes", "Sebenito", "Busíris", "Berenice", "Kom Ombo", "Filas", "Abu Simbel", "Damieta", "Roseta",
+        ],
+        villages: [
+            "Deir el-Medina", "Kahun", "Merinde", "Badari", "El-Amra", "Gizé", "Sacará", "Dachur", "Meidum", "El-Kab",
+            "Tod", "Medamud", "Hermontis", "Gebelein", "Karanis", "Tebtunis", "Oxirrinco", "Socnopeu Neso",
+        ],
+    ),
+    (
+        nation: "persia",
+        capital: "Persépolis",
+        cities: [
+            "Susa", "Babilônia", "Ecbátana", "Pasárgada", "Nínive", "Assur", "Ur", "Uruk", "Nipur", "Lagash", "Kish",
+            "Eridu", "Sipar", "Larsa", "Isin", "Umma", "Acádia", "Nimrud", "Dur-Sharrukin", "Mari", "Eshnunna",
+            "Borsipa", "Ópis", "Ctesifonte", "Selêucia", "Hatra", "Arbela", "Nísibis", "Anshan", "Bactra", "Merv",
+            "Samarcanda", "Ragas", "Istakhr", "Gundeshapur", "Bishapur", "Isfahan", "Shiraz", "Nishapur", "Tabriz",
+        ],
+        villages: [
+            "Jarmo", "Tell Halaf", "Hassuna", "Samarra", "Choga Mami", "Tepe Sialk", "Tepe Hissar", "Godin Tepe",
+            "Ganj Dareh", "Ali Kosh", "Tureng Tepe", "Shuruppak", "Girsu", "Adab", "Kutha", "Dilbat", "Zabalam",
+        ],
+    ),
+    (
+        nation: "china",
+        capital: "Chang'an",
+        cities: [
+            "Luoyang", "Nanquim", "Pequim", "Chengdu", "Kaifeng", "Hangzhou", "Suzhou", "Yangzhou", "Cantão",
+            "Xianyang", "Anyang", "Handan", "Linzi", "Qufu", "Yecheng", "Datong", "Taiyuan", "Jiangling", "Changsha",
+            "Xiangyang", "Hefei", "Quanzhou", "Fuzhou", "Dunhuang", "Jiuquan", "Zhangye", "Wuwei", "Lanzhou",
+            "Kunming", "Guilin", "Ningbo", "Shaoxing", "Nanchang", "Jinan", "Zhengzhou", "Dengfeng", "Pingyao", "Lijiang",
+        ],
+        villages: [
+            "Banpo", "Erlitou", "Hemudu", "Liangzhu", "Longshan", "Yangshao", "Dawenkou", "Jiahu", "Taosi",
+            "Sanxingdui", "Hongcun", "Xidi", "Zhouzhuang", "Wuzhen", "Tongli", "Fenghuang", "Zhujiajiao",
+        ],
+    ),
+]

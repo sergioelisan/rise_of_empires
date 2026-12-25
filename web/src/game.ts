@@ -2,12 +2,15 @@
 
 import * as platform from "./platform";
 import type {
-  Building, Campaign, Command, Difficulty, Formation, GameData, HudInfo, NationDef, Player, Snapshot, Tile, Unit,
+  Building, Campaign, City, Command, Difficulty, Formation, GameData, HudInfo, MapKind, MapPreview, MapSize, NationDef,
+  Player, Snapshot, Tile, Unit,
 } from "./types";
 import { loadWasm } from "./wasm.js";
 
 export const TICK_SECONDS = 1 / 20;
 export const NET_PORT = 7878;
+/** Construção onde se avança de era, como `LIBRARY` no Rust. */
+export const LIBRARY = "archive";
 
 export type Mode = "menu" | "campaign" | "lobby" | "playing" | "paused";
 export type CommandMode = "default" | "move" | "attack" | "repair";
@@ -29,6 +32,9 @@ export interface GameMap {
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
+/** Centésimos de tile em ponto fixo I32F32, como o cliente original. */
+const fixed = (v: number) => Math.trunc((Math.round(v * 100) * 2 ** 32) / 100);
+
 export class Game {
   data: GameData;
   snap!: Snapshot;
@@ -44,6 +50,8 @@ export class Game {
   uiVersion = 0;
   localPlayer = 0;
   selectedUnits: number[] = [];
+  /** Agrupamentos de 0 a 9 (`Ctrl` + número), com os ids das unidades. */
+  groups: number[][] = [];
   selectedBuilding: number | null = null;
   formation: Formation = "Box";
   placing: { kind: string; wonder: string | null } | null = null;
@@ -51,9 +59,9 @@ export class Game {
   hoveredTile: Tile | null = null;
   showFog = true;
   muted = false;
-  drawer: "tech" | "wonders" | null = null;
+  drawer: "wonders" | null = null;
   camera = { x: 32, z: 32, viewHeight: 24 };
-  setup = { player: 0, enemy: 1, ai: "Normal" as Difficulty, seed: 42 };
+  setup = { player: 0, enemy: 1, ai: "Normal" as Difficulty, seed: 42, map: "Plains" as MapKind, size: "Large" as MapSize };
   hasSave = false;
   joinAddress = `127.0.0.1:${NET_PORT}`;
   net: { active: boolean; status: string; host: boolean; turn: number; desync: boolean } | null = null;
@@ -92,6 +100,10 @@ export class Game {
     setup.ai = difficulties[env.ROE_AI ?? ""] ?? "Normal";
     const seed = Number(env.ROE_SEED);
     if (env.ROE_SEED && Number.isSafeInteger(seed) && seed >= 0) setup.seed = seed;
+    const option = <T extends { id: string }>(list: T[], id: string | undefined) =>
+      list.find((item) => item.id.toLowerCase() === id?.toLowerCase());
+    setup.map = option(game.data.maps, env.ROE_MAP)?.id ?? setup.map;
+    setup.size = option(game.data.mapSizes, env.ROE_SIZE)?.id ?? setup.size;
     if (env.ROE_JOIN) game.joinAddress = env.ROE_JOIN;
     game.showFog = !env.ROE_NO_FOG && !env.ROE_DEMO_P10;
     game.muted = Boolean(env.ROE_SCREENSHOT);
@@ -197,11 +209,20 @@ export class Game {
   canPlace(kind: string, tile: Tile, wonder: string | null): boolean {
     return this.sim.call("canPlace", { player: this.localPlayer, kind, tile, wonder });
   }
+  /** Rendimento, em %, dos trabalhadores de uma construção nossa centrada em `center`. */
+  efficiency(kind: string, center: Tile): number {
+    return this.sim.call("efficiency", { player: this.localPlayer, kind, center });
+  }
+
   workerSlots(kind: string, tile: Tile, footprint: number): number {
     return this.sim.call("workerSlots", { kind, tile, footprint });
   }
+  mapPreview(): MapPreview {
+    const { seed, map, size } = this.setup;
+    return this.sim.call("mapPreview", { seed, map, size });
+  }
   hudInfo(): HudInfo {
-    return this.sim.call("hud", { player: this.localPlayer });
+    return this.sim.call("hud", { player: this.localPlayer, building: this.selectedBuilding });
   }
   checksum(): string {
     return this.sim.call("checksum");
@@ -231,6 +252,30 @@ export class Game {
     this.camera.z = city.tile[1] + 0.5;
   }
 
+  /** A construção de pesquisa selecionada (Biblioteca, Moinho, Serraria, Fundição), se estiver pronta. */
+  get researchBuilding(): Building | null {
+    const b = this.selectedBuilding === null ? undefined : this.building(this.selectedBuilding);
+    return b?.complete && this.data.buildings.some((d) => d.id === b.kind && d.researches) ? b : null;
+  }
+
+  /** Seleciona a próxima Biblioteca do jogador e leva a câmera até ela. */
+  openLibrary(): void {
+    const own = this.snap.buildings.filter((b) => b.owner === this.localPlayer && b.kind === LIBRARY);
+    const ready = own.filter((b) => b.complete);
+    if (!ready.length) {
+      this.showToast(own.length ? "A Biblioteca ainda está em obras." : "Construa uma Biblioteca para pesquisar e avançar de era.");
+      return;
+    }
+    const b = ready[(ready.findIndex((x) => x.id === this.selectedBuilding) + 1) % ready.length];
+    this.selectedUnits = [];
+    this.selectedBuilding = b.id;
+    this.placing = null;
+    this.commandMode = "default";
+    this.drawer = null;
+    this.camera.x = b.tile[0] + b.footprint / 2;
+    this.camera.z = b.tile[1] + b.footprint / 2;
+  }
+
   setFormation(formation: Formation): void {
     this.formation = formation;
     if (this.selectedUnits.length) {
@@ -240,21 +285,81 @@ export class Game {
 
   // --- Comandos e tempo ---
 
+  /** Dá a ordem agora ou, com `queued`, no fim da fila de tarefas dos cidadãos. */
+  order(command: Command, queued: boolean): void {
+    this.issue(queued ? { Queue: { command } } : command);
+  }
+
+  /** `Shift` enfileira quando só há cidadãos selecionados. */
+  canQueue(): boolean {
+    return this.selectedUnits.length > 0 && this.selectedUnits.every((id) => this.unit(id)?.class === "Citizen");
+  }
+
   issue(command: Command): void {
     if (this.mode === "playing") this.queue.push(command);
   }
 
-  moveSelected(x: number, z: number): void {
-    // Centésimos de tile em ponto fixo I32F32, como o cliente original.
-    const fixed = (v: number) => Math.trunc((Math.round(v * 100) * 2 ** 32) / 100);
+  /** Forma o agrupamento `n` com a seleção atual, no lugar do anterior. */
+  saveGroup(n: number): void {
+    if (!this.selectedUnits.length) return this.showToast("Selecione unidades para formar um agrupamento.");
+    this.groups[n] = [...this.selectedUnits];
+    this.playSound("click");
+    this.showToast(`Agrupamento ${n}: ${this.groups[n].length} ${this.groups[n].length === 1 ? "unidade" : "unidades"}`);
+  }
+
+  /** Unidades vivas do agrupamento `n`. */
+  groupUnits(n: number): number[] {
+    return (this.groups[n] ?? []).filter((id) => this.unit(id)?.owner === this.localPlayer);
+  }
+
+  selectGroup(n: number): void {
+    const alive = this.groupUnits(n);
+    if (!alive.length) return this.showToast(`O agrupamento ${n} está vazio.`);
+    this.groups[n] = alive;
+    this.selectedUnits = [...alive];
+    this.selectedBuilding = null;
+    this.placing = null;
+    this.commandMode = "default";
+    this.playSound("click");
+  }
+
+  /** Começa a demolir a construção selecionada. */
+  demolishSelected(): void {
+    const b = this.selectedBuilding === null ? undefined : this.building(this.selectedBuilding);
+    if (!b) return this.showToast("Selecione uma construção para demolir.");
+    if (b.demolition) return;
+    if (b.city !== null && this.snap.cities.filter((c) => c.owner === this.localPlayer).length < 2) {
+      return this.showToast("Seu último Centro Urbano não pode ser demolido.");
+    }
+    this.issue({ Demolish: { owner: this.localPlayer, building: b.id, start: true } });
+    this.playSound("order");
+  }
+
+  /** A construção selecionada, se ela treinar unidades. */
+  get trainingBuilding(): Building | null {
+    const b = this.selectedBuilding === null ? undefined : this.building(this.selectedBuilding);
+    return b && this.data.units.some((d) => d.trainedAt === b.kind) ? b : null;
+  }
+
+  /** Ponto de encontro das unidades treinadas; clicar na própria construção o remove. */
+  setRally(x: number, z: number): void {
+    const b = this.trainingBuilding;
+    if (!b) return;
+    const clear = this.buildingAt(this.tileAt(x, z))?.id === b.id;
     this.issue({
+      SetRallyPoint: { owner: this.localPlayer, building: b.id, target: clear ? null : [fixed(x), fixed(z)] },
+    });
+  }
+
+  moveSelected(x: number, z: number, queued = false): void {
+    this.order({
       MoveUnits: {
         owner: this.localPlayer,
         units: [...this.selectedUnits],
         target: [fixed(x), fixed(z)],
         formation: this.formation,
       },
-    });
+    }, queued);
   }
 
   advance(dt: number): void {
@@ -317,9 +422,16 @@ export class Game {
     if (selected !== null && this.building(selected)?.owner !== this.localPlayer) this.selectedBuilding = null;
   }
 
-  /** Versão da camada de fronteiras e névoa. */
+  /** Cidade cujo centro urbano está selecionado. */
+  get selectedCity(): City | undefined {
+    return this.selectedBuilding === null ? undefined
+      : this.snap.cities.find((c) => c.building === this.selectedBuilding);
+  }
+
+  /** Versão da camada de fronteiras, névoa e alcance da cidade selecionada. */
   get overlayKey(): string {
-    return `${this.worldId}:${this.territoryVersion}:${this.fogKey}:${this.showFog}`;
+    const city = this.selectedCity;
+    return `${this.worldId}:${this.territoryVersion}:${this.fogKey}:${this.showFog}:${city?.id}:${city?.range}`;
   }
 
   private worldReplaced(): void {
@@ -327,6 +439,7 @@ export class Game {
     this.queue = [];
     this.pendingTime = 0;
     this.selectedUnits = [];
+    this.groups = [];
     this.selectedBuilding = null;
     this.placing = null;
     this.commandMode = "default";
@@ -347,10 +460,10 @@ export class Game {
 
   /** `demo` monta uma enseada com navios e uma aeronave, para conferir os modelos. */
   private newMatch(demo = false): void {
-    const { player, enemy, ai, seed } = this.setup;
+    const { player, enemy, ai, seed, map, size } = this.setup;
     this.closeNet();
     const nations = [this.data.nations[player].id, this.data.nations[enemy].id];
-    this.sim.call("newMatch", { seed, nations, ai, demo });
+    this.sim.call("newMatch", { seed, map, size, nations, ai, demo });
     this.worldReplaced();
   }
 
@@ -467,11 +580,13 @@ export class Game {
   // --- Multiplayer (as linhas TCP passam pelo Electron) ---
 
   async hostMatch(): Promise<void> {
-    const { player, enemy, seed } = this.setup;
+    const { player, enemy, seed, map, size } = this.setup;
     const address = platform.env.ROE_BIND ?? `0.0.0.0:${NET_PORT}`;
     this.sim.call("netHost", {
       handshake: {
         mapSeed: seed,
+        mapKind: map,
+        mapSize: size,
         hostNation: this.data.nations[player].id,
         clientNation: this.data.nations[enemy].id,
       },

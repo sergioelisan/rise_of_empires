@@ -5,6 +5,7 @@ use std::net::{TcpListener, TcpStream};
 use serde::{Deserialize, Serialize};
 
 use crate::command::{Command, PlayerId};
+use crate::mapgen::{MapKind, MapSize};
 
 /// Ticks executados por turno de lockstep (4 ticks a 20 Hz = 200 ms por turno).
 pub const LOCKSTEP_TICKS_PER_TURN: u32 = 4;
@@ -16,6 +17,8 @@ pub const DEFAULT_NET_PORT: u16 = 7878;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct MatchHandshake {
     pub mapSeed: u64,
+    pub mapKind: MapKind,
+    pub mapSize: MapSize,
     pub hostNation: String,
     pub clientNation: String,
 }
@@ -268,6 +271,8 @@ mod tests {
     fn phase10LockstepLoopbackStaysBitExact() {
         let hs = MatchHandshake {
             mapSeed: 77,
+            mapKind: MapKind::Plains,
+            mapSize: MapSize::Medium,
             hostNation: "roma".into(),
             clientNation: "grecia".into(),
         };
@@ -289,14 +294,14 @@ mod tests {
         let data = GameData::loadDefault();
         let clientHs = client.handshake.clone().unwrap();
         let mut worldHost = SimWorld::newMatchWithAi(
-            MapGrid::generate(48, 48, hs.mapSeed),
+            MapGrid::generate(MapKind::Plains, 48, 48, hs.mapSeed),
             data.clone(),
             &hs.hostNation,
             &hs.clientNation,
             AiDifficulty::Passive,
         );
         let mut worldClient = SimWorld::newMatchWithAi(
-            MapGrid::generate(48, 48, clientHs.mapSeed),
+            MapGrid::generate(MapKind::Plains, 48, 48, clientHs.mapSeed),
             data,
             &clientHs.hostNation,
             &clientHs.clientNation,

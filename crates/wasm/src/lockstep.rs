@@ -123,7 +123,7 @@ impl Lockstep {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use roeSim::{AiDifficulty, FormationKind, GameData, LockstepSession, MapGrid, Vec2Fx};
+    use roeSim::{AiDifficulty, FormationKind, GameData, LockstepSession, MapGrid, MapKind, MapSize, Vec2Fx};
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpStream;
     use std::time::{Duration, Instant};
@@ -133,6 +133,8 @@ mod tests {
     fn interoperatesWithNativeTcpSession() {
         let hs = MatchHandshake {
             mapSeed: 77,
+            mapKind: MapKind::Plains,
+            mapSize: MapSize::Medium,
             hostNation: "roma".into(),
             clientNation: "grecia".into(),
         };
@@ -158,7 +160,7 @@ mod tests {
         let got = client.handshake.clone().unwrap();
         let build = |h: &MatchHandshake| {
             SimWorld::newMatchWithAi(
-                MapGrid::generate(48, 48, h.mapSeed),
+                MapGrid::generate(MapKind::Plains, 48, 48, h.mapSeed),
                 GameData::loadDefault(),
                 &h.hostNation,
                 &h.clientNation,

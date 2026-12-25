@@ -51,12 +51,22 @@ pub enum Command {
         builders: Vec<UnitId>,
         target: BuildingId,
     },
+    /// Põe a ordem no fim da fila de tarefas dos cidadãos, em vez de trocar a atual. Uma construção
+    /// é fundada e paga na hora; só a obra espera a vez.
+    Queue { command: Box<Command> },
     /// Adiciona uma unidade à fila de treino de uma construção.
     TrainUnit { owner: PlayerId, building: BuildingId, unitKind: String },
-    /// Pesquisa uma tecnologia da árvore.
-    ResearchTech { owner: PlayerId, techId: String },
+    /// Tira uma unidade da fila de treino e devolve o custo. `unitKind` confere a posição: se a fila
+    /// andou entre o clique e o turno, não cancela uma unidade de outro tipo.
+    CancelTraining { owner: PlayerId, building: BuildingId, index: usize, unitKind: String },
+    /// Começa a demolir uma construção própria ou, com `start: false`, cancela a demolição em curso.
+    Demolish { owner: PlayerId, building: BuildingId, start: bool },
+    /// Define (ou remove, com `None`) para onde vão as unidades treinadas numa construção.
+    SetRallyPoint { owner: PlayerId, building: BuildingId, target: Option<Vec2Fx> },
+    /// Põe uma tecnologia na fila de pesquisa de uma Biblioteca.
+    ResearchTech { owner: PlayerId, building: BuildingId, techId: String },
     /// Avança o império para a próxima era histórica.
-    AdvanceAge { owner: PlayerId },
+    AdvanceAge { owner: PlayerId, building: BuildingId },
     /// Altera a formação de um grupo de unidades.
     SetFormation { owner: PlayerId, units: Vec<UnitId>, formation: FormationKind },
 }

@@ -1,24 +1,60 @@
-use std::cmp::Reverse;
-use std::collections::BinaryHeap;
-
 use crate::data::{FormationKind, MovementDomain};
 use crate::map::{MapGrid, TerrainType};
 use crate::math::{Fx, Vec2Fx};
 
-/// Campo de fluxo (Flow Field) determinístico para um destino `(tx, ty)` e domínio (`Land`/`Naval`/`Air`).
+/// Tiles que um domínio (`Land`/`Naval`) consegue pisar.
 #[derive(Clone, Debug)]
-pub struct FlowField {
-    pub width: u32,
-    pub height: u32,
-    pub target: (u32, u32),
-    pub domain: MovementDomain,
+struct Passable {
+    width: u32,
+    height: u32,
+    domain: MovementDomain,
+    tiles: Vec<bool>,
+}
+
+impl Passable {
+    fn new(map: &MapGrid, blocked: &[bool], domain: MovementDomain) -> Self {
+        let (width, height) = (map.width, map.height);
+        let tiles = (0..height)
+            .flat_map(|ty| (0..width).map(move |tx| (tx, ty)))
+            .map(|(tx, ty)| isDomainTilePassable(map, blocked, domain, tx, ty))
+            .collect();
+        Self { width, height, domain, tiles }
+    }
+
+    fn at(&self, tx: i32, ty: i32) -> bool {
+        tx >= 0
+            && ty >= 0
+            && tx < self.width as i32
+            && ty < self.height as i32
+            && self.tiles[(ty * self.width as i32 + tx) as usize]
+    }
+
+    /// Se dá para ir de `(x, y)` ao vizinho `(x + dx, y + dy)`, sem cortar quinas.
+    fn canStep(&self, x: i32, y: i32, dx: i32, dy: i32) -> bool {
+        self.at(x + dx, y + dy) && (dx == 0 || dy == 0 || (self.at(x + dx, y) && self.at(x, y + dy)))
+    }
+}
+
+/// Campo de fluxo (Flow Field) determinístico para um destino e domínio. A busca parte do destino e
+/// só avança até onde alguém pergunta a direção: quem anda perto não paga pelo mapa inteiro.
+#[derive(Clone, Debug)]
+struct FlowField {
+    target: (u32, u32),
+    domain: MovementDomain,
+    lastUsed: u64,
     distances: Vec<u32>,
-    dirs: Vec<(i8, i8)>,
+    /// Fila circular da busca: os tiles a distância `d` ficam em `buckets[d % BUCKETS]`.
+    buckets: [Vec<u32>; BUCKETS],
+    /// Tiles na fila.
+    pending: usize,
+    /// Distâncias menores que esta já são definitivas.
+    frontier: u32,
 }
 
 const INF: u32 = u32::MAX;
 const CARDINAL_COST: u32 = 10;
 const DIAGONAL_COST: u32 = 14;
+const BUCKETS: usize = DIAGONAL_COST as usize + 1;
 
 /// 8 direções em ordem determinística (cardeais primeiro, depois diagonais).
 const NEIGHBORS: [(i32, i32, u32); 8] = [
@@ -53,140 +89,149 @@ pub fn isDomainTilePassable(
 }
 
 impl FlowField {
-    pub fn compute(map: &MapGrid, blocked: &[bool], target: (u32, u32)) -> Self {
-        Self::computeForDomain(map, blocked, MovementDomain::Land, target)
+    fn new(passable: &Passable, target: (u32, u32)) -> Self {
+        let (w, h) = (passable.width as i32, passable.height as i32);
+        let mut field = Self {
+            target,
+            domain: passable.domain,
+            lastUsed: 0,
+            distances: vec![INF; (w * h) as usize],
+            buckets: Default::default(),
+            pending: 0,
+            frontier: 0,
+        };
+        let (cx, cy) = (target.0 as i32, target.1 as i32);
+        if cx >= w || cy >= h {
+            return field;
+        }
+        // O centro de um prédio ou de uma mata fechada não tem vizinho livre: nesse caso o campo
+        // parte do primeiro anel em volta do alvo que as unidades conseguem pisar.
+        for r in 0..=w.max(h) {
+            for dy in -r..=r {
+                for dx in -r..=r {
+                    if dx.abs().max(dy.abs()) == r && passable.at(cx + dx, cy + dy) {
+                        field.push(((cy + dy) * w + cx + dx) as u32, 0);
+                    }
+                }
+            }
+            if field.pending > 0 {
+                break;
+            }
+        }
+        field
     }
 
-    pub fn computeForDomain(
-        map: &MapGrid,
-        blocked: &[bool],
-        domain: MovementDomain,
-        target: (u32, u32),
-    ) -> Self {
-        let w = map.width;
-        let h = map.height;
-        let total = (w * h) as usize;
-        let mut distances = vec![INF; total];
-        let mut dirs = vec![(0i8, 0i8); total];
-
-        if w == 0 || h == 0 || target.0 >= w || target.1 >= h {
-            return Self { width: w, height: h, target, domain, distances, dirs };
-        }
-
-        let isWalkable = |tx: u32, ty: u32| isDomainTilePassable(map, blocked, domain, tx, ty);
-
-        let mut heap: BinaryHeap<Reverse<(u32, u32, u32)>> = BinaryHeap::new();
-        let targetIdx = (target.1 * w + target.0) as usize;
-        distances[targetIdx] = 0;
-        heap.push(Reverse((0, target.1, target.0)));
-
-        while let Some(Reverse((dist, cy, cx))) = heap.pop() {
-            let idx = (cy * w + cx) as usize;
-            if dist > distances[idx] {
-                continue;
-            }
-            for (dx, dy, stepCost) in NEIGHBORS {
-                let nx = cx as i32 + dx;
-                let ny = cy as i32 + dy;
-                if nx < 0 || ny < 0 || nx >= w as i32 || ny >= h as i32 {
-                    continue;
-                }
-                let (ux, uy) = (nx as u32, ny as u32);
-                if !isWalkable(ux, uy) {
-                    continue;
-                }
-                if dx != 0 && dy != 0 {
-                    if !isWalkable(ux, cy) || !isWalkable(cx, uy) {
-                        continue;
-                    }
-                }
-                let nIdx = (uy * w + ux) as usize;
-                let nextDist = dist.saturating_add(stepCost);
-                if nextDist < distances[nIdx] {
-                    distances[nIdx] = nextDist;
-                    heap.push(Reverse((nextDist, uy, ux)));
-                }
-            }
-        }
-
-        for ty in 0..h {
-            for tx in 0..w {
-                let idx = (ty * w + tx) as usize;
-                if distances[idx] == INF || (tx, ty) == target {
-                    continue;
-                }
-                let mut bestDist = distances[idx];
-                let mut bestDir = (0i8, 0i8);
-                for (dx, dy, _) in NEIGHBORS {
-                    let nx = tx as i32 + dx;
-                    let ny = ty as i32 + dy;
-                    if nx < 0 || ny < 0 || nx >= w as i32 || ny >= h as i32 {
-                        continue;
-                    }
-                    let (ux, uy) = (nx as u32, ny as u32);
-                    if dx != 0 && dy != 0 && (!isWalkable(ux, ty) || !isWalkable(tx, uy)) {
-                        continue;
-                    }
-                    let nDist = distances[(uy * w + ux) as usize];
-                    if nDist < bestDist {
-                        bestDist = nDist;
-                        bestDir = (dx as i8, dy as i8);
-                    }
-                }
-                dirs[idx] = bestDir;
-            }
-        }
-
-        Self { width: w, height: h, target, domain, distances, dirs }
+    fn push(&mut self, tile: u32, distance: u32) {
+        self.distances[tile as usize] = distance;
+        self.buckets[distance as usize % BUCKETS].push(tile);
+        self.pending += 1;
     }
 
-    pub fn directionAt(&self, tx: u32, ty: u32) -> (i8, i8) {
-        if tx >= self.width || ty >= self.height {
+    /// Avança a busca até a distância de `tile` ser definitiva, ou até não haver mais aonde ir.
+    fn settle(&mut self, passable: &Passable, tile: usize) {
+        let w = passable.width as i32;
+        while self.pending > 0 && self.frontier <= self.distances[tile] {
+            let distance = self.frontier;
+            // Os vizinhos ficam a 10 ou 14 daqui: nunca voltam para este mesmo balde.
+            let mut bucket = std::mem::take(&mut self.buckets[distance as usize % BUCKETS]);
+            self.pending -= bucket.len();
+            for current in bucket.drain(..) {
+                if self.distances[current as usize] != distance {
+                    continue; // Já alcançado por um caminho mais curto.
+                }
+                let (x, y) = (current as i32 % w, current as i32 / w);
+                for (dx, dy, cost) in NEIGHBORS {
+                    let next = ((y + dy) * w + x + dx) as u32;
+                    if passable.canStep(x, y, dx, dy) && distance + cost < self.distances[next as usize] {
+                        self.push(next, distance + cost);
+                    }
+                }
+            }
+            self.buckets[distance as usize % BUCKETS] = bucket;
+            self.frontier += 1;
+        }
+    }
+
+    /// Passo que mais aproxima do destino; `(0, 0)` no próprio destino ou sem caminho.
+    fn directionAt(&mut self, passable: &Passable, tx: u32, ty: u32) -> (i8, i8) {
+        let (x, y) = (tx as i32, ty as i32);
+        if !passable.at(x, y) || (tx, ty) == self.target {
             return (0, 0);
         }
-        self.dirs[(ty * self.width + tx) as usize]
-    }
-
-    pub fn distanceAt(&self, tx: u32, ty: u32) -> Option<u32> {
-        if tx >= self.width || ty >= self.height {
-            return None;
+        let w = passable.width as i32;
+        let tile = (y * w + x) as usize;
+        self.settle(passable, tile);
+        // Todo vizinho mais próximo que este tile também já é definitivo.
+        let mut bestDist = self.distances[tile];
+        let mut bestDir = (0, 0);
+        for (dx, dy, _) in NEIGHBORS {
+            if !passable.canStep(x, y, dx, dy) {
+                continue;
+            }
+            let dist = self.distances[((y + dy) * w + x + dx) as usize];
+            if dist < bestDist {
+                bestDist = dist;
+                bestDir = (dx as i8, dy as i8);
+            }
         }
-        let d = self.distances[(ty * self.width + tx) as usize];
-        if d == INF { None } else { Some(d) }
+        bestDir
     }
 }
 
 /// Cache determinístico de flow fields, invalidado quando construções mudam o bloqueio.
+///
+/// Não há limite fixo de campos: um limite menor que o número de destinos em uso faria cada unidade
+/// expulsar o campo da outra e recalcular tudo a cada tick. Saem só os que ninguém usa mais.
 #[derive(Clone, Debug, Default)]
 pub struct FlowFieldCache {
     version: u64,
+    tick: u64,
+    passable: Vec<Passable>,
     fields: Vec<FlowField>,
 }
 
-const MAX_CACHED_FIELDS: usize = 32;
+/// Ticks sem uso até um campo ser descartado.
+const FIELD_LIFETIME: u64 = 20;
 
 impl FlowFieldCache {
-    pub fn getOrCompute(
+    /// Descarta os campos parados. Chamar uma vez por tick, antes de mover as unidades.
+    pub fn beginTick(&mut self) {
+        self.tick += 1;
+        let tick = self.tick;
+        self.fields.retain(|f| f.lastUsed + FIELD_LIFETIME >= tick);
+    }
+
+    /// Direção a seguir em `from` para chegar a `target`.
+    pub fn direction(
         &mut self,
         version: u64,
         map: &MapGrid,
         blocked: &[bool],
         domain: MovementDomain,
         target: (u32, u32),
-    ) -> &FlowField {
+        from: (u32, u32),
+    ) -> (i8, i8) {
         if self.version != version {
             self.fields.clear();
+            self.passable.clear();
             self.version = version;
         }
-        if let Some(pos) = self.fields.iter().position(|f| f.target == target && f.domain == domain)
-        {
-            return &self.fields[pos];
-        }
-        if self.fields.len() >= MAX_CACHED_FIELDS {
-            self.fields.remove(0);
-        }
-        self.fields.push(FlowField::computeForDomain(map, blocked, domain, target));
-        self.fields.last().unwrap()
+        let ground = self.passable.iter().position(|p| p.domain == domain).unwrap_or_else(|| {
+            self.passable.push(Passable::new(map, blocked, domain));
+            self.passable.len() - 1
+        });
+        let passable = &self.passable[ground];
+        let index = self
+            .fields
+            .iter()
+            .position(|f| f.target == target && f.domain == domain)
+            .unwrap_or_else(|| {
+                self.fields.push(FlowField::new(passable, target));
+                self.fields.len() - 1
+            });
+        let field = &mut self.fields[index];
+        field.lastUsed = self.tick;
+        field.directionAt(passable, from.0, from.1)
     }
 }
 
@@ -322,19 +367,63 @@ mod tests {
         for y in 0..10 {
             blocked[y * 12 + 6] = true;
         }
-        let field = FlowField::compute(&map, &blocked, (10, 2));
+        let passable = Passable::new(&map, &blocked, MovementDomain::Land);
+        let mut field = FlowField::new(&passable, (10, 2));
         let (mut cx, mut cy) = (2u32, 2u32);
         for _ in 0..40 {
             if (cx, cy) == (10, 2) {
                 break;
             }
-            let (dx, dy) = field.directionAt(cx, cy);
+            let (dx, dy) = field.directionAt(&passable, cx, cy);
             assert_ne!((dx, dy), (0, 0), "caminho interrompido em ({cx}, {cy})");
             cx = (cx as i32 + i32::from(dx)) as u32;
             cy = (cy as i32 + i32::from(dy)) as u32;
             assert!(!blocked[(cy * 12 + cx) as usize], "atravessou parede!");
         }
         assert_eq!((cx, cy), (10, 2));
+    }
+
+    /// Uma cidade 3x3 atrás de um muro: o caminho contorna o muro até a borda do prédio.
+    #[test]
+    fn flowFieldReachesTheEdgeOfLargeBuildings() {
+        let map = MapGrid::new(20, 20);
+        let mut blocked = vec![false; 20 * 20];
+        for y in 0..18 {
+            blocked[y * 20 + 8] = true;
+        }
+        for (x, y) in (13..16).flat_map(|x| (4..7).map(move |y| (x, y))) {
+            blocked[y * 20 + x] = true;
+        }
+        let passable = Passable::new(&map, &blocked, MovementDomain::Land);
+        let mut field = FlowField::new(&passable, (14, 5));
+        let (mut x, mut y) = (2i32, 5i32);
+        for _ in 0..60 {
+            let (dx, dy) = field.directionAt(&passable, x as u32, y as u32);
+            (x, y) = (x + i32::from(dx), y + i32::from(dy));
+            assert!(!blocked[(y * 20 + x) as usize]);
+        }
+        assert_eq!((x - 14).abs().max((y - 5).abs()), 2, "parou em ({x}, {y})");
+    }
+
+    /// Muitos destinos ao mesmo tempo: nenhum campo em uso é descartado, os parados são.
+    #[test]
+    fn cacheKeepsEveryFieldInUse() {
+        let map = MapGrid::new(32, 32);
+        let blocked = vec![false; 32 * 32];
+        let mut cache = FlowFieldCache::default();
+        for _ in 0..60 {
+            cache.beginTick();
+            for i in 0..100 {
+                let direction =
+                    cache.direction(0, &map, &blocked, MovementDomain::Land, (i % 32, i / 32), (31, 31));
+                assert_ne!(direction, (0, 0));
+            }
+            assert_eq!(cache.fields.len(), 100);
+        }
+        for _ in 0..=FIELD_LIFETIME {
+            cache.beginTick();
+        }
+        assert!(cache.fields.is_empty());
     }
 
     #[test]

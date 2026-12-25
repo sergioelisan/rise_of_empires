@@ -2,7 +2,7 @@
 [
     (
         id: "citizen",
-        name: "Cidadao",
+        name: "Cidadão",
         class: Citizen,
         domain: Land,
         minAge: 0,
@@ -111,7 +111,7 @@
     ),
     (
         id: "warship",
-        name: "Galeao",
+        name: "Galeão",
         class: Naval,
         domain: Naval,
         minAge: 2,
@@ -129,7 +129,7 @@
     ),
     (
         id: "airship",
-        name: "Dirigivel",
+        name: "Dirigível",
         class: Air,
         domain: Air,
         minAge: 2,
@@ -148,7 +148,7 @@
     // --- Unidades únicas por civilização (Fase 7) ---
     (
         id: "legionary",
-        name: "Legionario",
+        name: "Legionário",
         class: Infantry,
         domain: Land,
         minAge: 1,

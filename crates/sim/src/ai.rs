@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::command::{Command, PlayerId, UnitId};
-use crate::data::{FormationKind, ResourceKind, UnitClass};
+use crate::data::{FormationKind, LIBRARY, ResourceKind, UnitClass};
 use crate::map::TerrainType;
 use crate::math::{Fx, Vec2Fx};
 use crate::world::{SimWorld, UnitOrder};
@@ -20,9 +20,9 @@ impl AiDifficulty {
     pub fn label(self) -> &'static str {
         match self {
             Self::Passive => "Passiva",
-            Self::Easy => "Facil",
+            Self::Easy => "Fácil",
             Self::Normal => "Normal",
-            Self::Hard => "Dificil",
+            Self::Hard => "Difícil",
         }
     }
 
@@ -62,12 +62,23 @@ impl AiDifficulty {
         }
     }
 
+    /// Tempo de crescimento antes da primeira ofensiva, maior quanto maior o mapa.
+    fn growthTicks(self, mapWidth: u32) -> u64 {
+        let perTile = match self {
+            Self::Passive => return u64::MAX,
+            Self::Easy => 150,
+            Self::Normal => 125,
+            Self::Hard => 100,
+        };
+        u64::from(mapWidth.saturating_sub(64)) * perTile
+    }
+
     fn maxCities(self) -> usize {
         match self {
             Self::Passive => 1,
-            Self::Easy => 2,
-            Self::Normal => 2,
-            Self::Hard => 3,
+            Self::Easy => 3,
+            Self::Normal => 4,
+            Self::Hard => 6,
         }
     }
 }
@@ -125,30 +136,62 @@ pub fn decideAiCommands(world: &SimWorld, pid: PlayerId, diff: AiDifficulty) -> 
         .iter()
         .filter(|u| u.owner == pid && u.class != UnitClass::Citizen)
         .count();
-    let maxArmy = diff.attackWaveSize() + 5;
+    // Na fase de crescimento bastam alguns guardas: o resto vai para cidadãos, cidades e pesquisa.
+    let growing = world.tick < diff.growthTicks(world.map.width);
+    let maxArmy =
+        if growing { 4 } else { diff.attackWaveSize() + 5 + 2 * (myCities.len() - 1) };
 
     // 2. Pesquisas e avanço de Era (mantém equilíbrio entre economia, pesquisa e exército).
-    if world.canAdvanceAge(pid) {
+    // Uma pesquisa por vez: a fila cobra adiantado e a IA precisa dos recursos.
+    let library = world
+        .buildings
+        .iter()
+        .find(|b| {
+            b.owner == pid
+                && b.isComplete()
+                && b.researchQueue.is_empty()
+                && b.kind == LIBRARY
+        })
+        .map(|b| b.id);
+    if let Some(building) = library.filter(|&l| world.canAdvanceAge(pid, l)) {
         if let Some(cost) = world.effectiveAgeCost(pid) {
             if spent.canAfford(&cost) {
                 spent.subtract(&cost);
-                out.push(Command::AdvanceAge { owner: pid });
+                out.push(Command::AdvanceAge { owner: pid, building });
             }
         }
-    } else if player.researchedTechs.is_empty() || militaryCount >= diff.attackWaveSize() {
+    } else if player.researchedTechs.is_empty()
+        || militaryCount >= diff.attackWaveSize()
+        || (growing && citizenCount >= 6)
+    {
         const TECH_PRIORITY: [&str; 12] = [
             "com_1", "civ_1", "mil_1", "sci_1", "com_2", "mil_2", "civ_2", "sci_2", "mil_3",
             "com_3", "civ_3", "sci_3",
         ];
         for techId in TECH_PRIORITY {
-            if world.canResearchTech(pid, techId) {
+            let Some(building) = library else { break };
+            if world.canResearchTech(pid, building, techId) {
                 if let Some(cost) = world.effectiveTechCost(pid, techId) {
                     if spent.canAfford(&cost) {
                         spent.subtract(&cost);
-                        out.push(Command::ResearchTech { owner: pid, techId: techId.into() });
+                        out.push(Command::ResearchTech { owner: pid, building, techId: techId.into() });
                         break;
                     }
                 }
+            }
+        }
+    }
+
+    // Com a primeira pesquisa feita, Moinho, Serraria e Fundição melhoram a coleta.
+    if !player.researchedTechs.is_empty() && (growing || militaryCount >= diff.attackWaveSize()) {
+        for b in world.buildings.iter().filter(|b| b.owner == pid && b.researchQueue.is_empty() && b.kind != LIBRARY) {
+            let next = world.data.techs.iter().find(|t| {
+                t.building == b.kind && world.canResearchTech(pid, b.id, &t.id)
+            });
+            let Some(cost) = next.and_then(|t| world.effectiveTechCost(pid, &t.id)) else { continue };
+            if let Some(tech) = next.filter(|_| spent.canAfford(&cost)) {
+                spent.subtract(&cost);
+                out.push(Command::ResearchTech { owner: pid, building: b.id, techId: tech.id.clone() });
             }
         }
     }
@@ -161,8 +204,10 @@ pub fn decideAiCommands(world: &SimWorld, pid: PlayerId, diff: AiDifficulty) -> 
         .map(|b| b.trainQueue.len())
         .sum();
 
-    if citizenCount + queuedCitizens < diff.targetCitizens()
-        && (citizenCount < 3 || militaryCount >= diff.attackWaveSize())
+    // Cada cidade nova pede mais gente para as fazendas e obras.
+    let targetCitizens = diff.targetCitizens() + 2 * (myCities.len() - 1);
+    if citizenCount + queuedCitizens < targetCitizens
+        && (citizenCount < 3 || growing || militaryCount >= diff.attackWaveSize())
     {
         if let Some(cc) = world.buildings.iter().find(|b| {
             b.owner == pid
@@ -212,7 +257,12 @@ pub fn decideAiCommands(world: &SimWorld, pid: PlayerId, diff: AiDifficulty) -> 
         }
     }
 
-    if militaryCount < maxArmy {
+    // Com a Biblioteca livre e a primeira onda pronta (ou ainda em crescimento), guarda recursos
+    // para a primeira pesquisa em vez de treinar mais tropas.
+    let savingForResearch = player.researchedTechs.is_empty()
+        && library.is_some()
+        && (growing || militaryCount >= diff.attackWaveSize());
+    if militaryCount < maxArmy && !savingForResearch {
         let infCount = countClass(world, pid, UnitClass::Infantry);
         let archCount = countClass(world, pid, UnitClass::Archer);
         let cavCount = countClass(world, pid, UnitClass::Cavalry);
@@ -291,31 +341,35 @@ pub fn decideAiCommands(world: &SimWorld, pid: PlayerId, diff: AiDifficulty) -> 
             let desiredBuild: Option<(&str, Option<&str>, (u32, u32))> = if countKind("lumber_camp") == 0 {
                 let nearForest = findEdgeForestNear(world, capitalTile, 16).unwrap_or(capitalTile);
                 Some(("lumber_camp", None, nearForest))
+            } else if countKind("archive") == 0 {
+                Some(("archive", None, capitalTile))
+            } else if countKind("barracks") == 0 {
+                // Ninguém começa com Quartel: sem ele cedo, a IA não teria como atacar nem se defender.
+                Some(("barracks", None, capitalTile))
             } else if countKind("farm") < myCities.len() + 1 {
-                Some(("farm", None, capitalTile))
+                let city = &myCities[countKind("farm") % myCities.len()];
+                Some(("farm", None, city.centerTile))
             } else if countKind("mine") == 0 {
                 Some(("mine", None, capitalTile))
             } else if countKind("market") == 0 {
                 Some(("market", None, capitalTile))
+            } else if myCities.len() < 2.min(diff.maxCities()) {
+                // A segunda cidade vem cedo: mapas grandes premiam quem ocupa território.
+                Some(("city_center", None, capitalTile))
             } else if countKind("temple") == 0 {
                 Some(("temple", None, capitalTile))
             } else if player.age >= 1 && countKind("library") == 0 {
                 Some(("library", None, capitalTile))
-            } else if countKind("barracks") == 0 {
-                Some(("barracks", None, capitalTile))
             } else if countKind("stable") == 0 {
                 Some(("stable", None, capitalTile))
+            } else if let Some(kind) = ["mill", "sawmill", "foundry"].into_iter().find(|k| countKind(k) == 0) {
+                Some((kind, None, capitalTile))
             } else if player.age >= 1 && countKind("siege_workshop") == 0 {
                 Some(("siege_workshop", None, capitalTile))
             } else if player.age >= 2 && countKind("airfield") == 0 {
                 Some(("airfield", None, capitalTile))
             } else if myCities.len() < diff.maxCities() && citizenCount >= 5 {
-                let mapMid = (world.map.width / 2, world.map.height / 2);
-                let expandAnchor = (
-                    (capitalTile.0 + mapMid.0) / 2,
-                    (capitalTile.1 + mapMid.1) / 2,
-                );
-                Some(("city_center", None, expandAnchor))
+                Some(("city_center", None, capitalTile))
             } else if matches!(diff, AiDifficulty::Normal | AiDifficulty::Hard)
                 && player.wondersBuilt.is_empty()
             {
@@ -371,7 +425,7 @@ pub fn decideAiCommands(world: &SimWorld, pid: PlayerId, diff: AiDifficulty) -> 
     }
 
     // 6. Onda de ataque coordenada quando acumula exército suficiente.
-    if idleMilitary.len() >= diff.attackWaveSize() {
+    if !growing && idleMilitary.len() >= diff.attackWaveSize() {
         let capPos = Vec2Fx::tileCenter(myCities[0].centerTile.0, myCities[0].centerTile.1);
         // Alvo prioritário: cidade inimiga mais próxima.
         let enemyCity = world
@@ -502,8 +556,17 @@ fn findAiPlacementTile(
     wonderId: Option<&str>,
     anchor: (u32, u32),
 ) -> Option<(u32, u32)> {
-    let maxR: i32 = if kind == "city_center" { 20 } else { 14 };
-    for r in 2..=maxR {
+    // Cidades novas nascem dentro da fronteira, tão longe das outras quanto o raio delas permite.
+    const CITY_SPACING: i32 = 17;
+    let isCity = kind == "city_center";
+    let radii = if isCity { CITY_SPACING..=world.map.width as i32 } else { 2..=14 };
+    let hasRoom = |(x, y): (u32, u32)| {
+        world.cities.iter().filter(|c| c.owner == pid).all(|c| {
+            let (dx, dy) = (x as i32 - c.centerTile.0 as i32, y as i32 - c.centerTile.1 as i32);
+            dx * dx + dy * dy >= CITY_SPACING * CITY_SPACING
+        }) && (0..49).filter(|i| world.isTileWalkable((x + i % 7).saturating_sub(2), (y + i / 7).saturating_sub(2))).count() >= 40
+    };
+    for r in radii {
         for dy in -r..=r {
             for dx in -r..=r {
                 if dx.abs().max(dy.abs()) != r {
@@ -515,6 +578,9 @@ fn findAiPlacementTile(
                     continue;
                 }
                 let tile = (nx as u32, ny as u32);
+                if isCity && !hasRoom(tile) {
+                    continue;
+                }
                 if world.canPlaceBuilding(pid, kind, tile, wonderId) {
                     // Mantém uma margem de 1 tile entre prédios da IA para não bloquear unidades.
                     let distOk = world.buildings.iter().all(|b| {

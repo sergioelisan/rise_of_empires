@@ -7,15 +7,13 @@ mod view;
 use std::cell::RefCell;
 
 use roeSim::{
-    AiDifficulty, CampaignState, Command, GameData, MapGrid, MatchHandshake, PlayerId,
-    ResourceBundle, SimWorld, TerrainType, Vec2Fx, deserializeWorld, serializeWorld,
+    AiDifficulty, BuildingId, CampaignState, Command, GameData, MapGrid, MapKind, MapSize, MatchHandshake,
+    PlayerId, ResourceBundle, SimWorld, TerrainType, Vec2Fx, deserializeWorld, serializeWorld,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use lockstep::Lockstep;
-
-const MAP_SIZE: u32 = 64;
 
 fn setUpDemo(world: &mut SimWorld) {
     let Some((cx, cy)) =
@@ -58,19 +56,30 @@ enum Request {
     Data,
     NewMatch {
         seed: u64,
+        #[serde(default)]
+        map: MapKind,
+        #[serde(default)]
+        size: MapSize,
         nations: [String; 2],
         ai: AiDifficulty,
         /// Cena de conferência visual com navios e aeronave perto da capital.
         #[serde(default)]
         demo: bool,
     },
+    /// Terreno e capitais de um mapa ainda não jogado, para a prévia do menu.
+    MapPreview { seed: u64, map: MapKind, size: MapSize },
     /// Aplica os comandos e avança `ticks` passos (os comandos entram só no primeiro).
     Step { commands: Vec<Command>, ticks: u32 },
     Snapshot,
     /// Custos efetivos, limites e permissões do jogador para a HUD.
-    Hud { player: PlayerId },
+    Hud {
+        player: PlayerId,
+        #[serde(default)]
+        building: Option<BuildingId>,
+    },
     CanPlace { player: PlayerId, kind: String, tile: (u32, u32), wonder: Option<String> },
     WorkerSlots { kind: String, tile: (u32, u32), footprint: u32 },
+    Efficiency { player: PlayerId, kind: String, center: (u32, u32) },
     Checksum,
     Save,
     Load { ron: String },
@@ -103,12 +112,18 @@ impl Game {
         self.campaign.as_mut().ok_or_else(|| "nenhuma campanha aberta".into())
     }
 
-    fn startMatch(&mut self, seed: u64, a: &str, b: &str, ai: AiDifficulty) -> Result<(), String> {
+    fn startMatch(
+        &mut self,
+        (map, size, seed): (MapKind, MapSize, u64),
+        a: &str,
+        b: &str,
+        ai: AiDifficulty,
+    ) -> Result<(), String> {
         let data = GameData::loadDefault();
         for id in [a, b] {
             data.nation(id).ok_or_else(|| format!("civilizacao desconhecida: {id}"))?;
         }
-        let map = MapGrid::generate(MAP_SIZE, MAP_SIZE, seed);
+        let map = MapGrid::generate(map, size.tiles(), size.tiles(), seed);
         self.world = Some(SimWorld::newMatchWithAi(map, data, a, b, ai));
         Ok(())
     }
@@ -118,13 +133,17 @@ impl Game {
             serde_json::from_str(request).map_err(|e| format!("pedido invalido: {e}"))?;
         Ok(match request {
             Request::Data => view::gameData(&GameData::loadDefault()),
-            Request::NewMatch { seed, nations: [a, b], ai, demo } => {
+            Request::NewMatch { seed, map, size, nations: [a, b], ai, demo } => {
                 self.net = None;
-                self.startMatch(seed, &a, &b, if demo { AiDifficulty::Passive } else { ai })?;
+                let ai = if demo { AiDifficulty::Passive } else { ai };
+                self.startMatch((map, size, seed), &a, &b, ai)?;
                 if demo {
                     setUpDemo(self.world()?);
                 }
                 Value::Null
+            }
+            Request::MapPreview { seed, map, size } => {
+                view::mapPreview(&MapGrid::generate(map, size.tiles(), size.tiles(), seed))
             }
             Request::Step { commands, ticks } => {
                 let world = self.world()?;
@@ -134,12 +153,15 @@ impl Game {
                 Value::Null
             }
             Request::Snapshot => view::snapshot(self.world()?),
-            Request::Hud { player } => view::hud(self.world()?, player),
+            Request::Hud { player, building } => view::hud(self.world()?, player, building),
             Request::CanPlace { player, kind, tile, wonder } => {
                 json!(self.world()?.canPlaceBuilding(player, &kind, tile, wonder.as_deref()))
             }
             Request::WorkerSlots { kind, tile, footprint } => {
                 json!(self.world()?.computeWorkerSlots(&kind, tile, footprint))
+            }
+            Request::Efficiency { player, kind, center } => {
+                json!(self.world()?.efficiencyPct(player, &kind, center))
             }
             Request::Checksum => json!(format!("{:016x}", self.world()?.checksum())),
             Request::Save => json!(serializeWorld(self.world()?)?),
@@ -177,7 +199,7 @@ impl Game {
                 let target = &camp.provinces[province];
                 self.net = None;
                 self.startMatch(
-                    target.mapSeed,
+                    (target.mapKind, MapSize::Medium, target.mapSeed),
                     &camp.playerNation,
                     &target.nationId,
                     target.difficulty,
@@ -225,7 +247,7 @@ impl Game {
                     "nations": [hs.hostNation, hs.clientNation],
                 });
                 self.startMatch(
-                    hs.mapSeed,
+                    (hs.mapKind, hs.mapSize, hs.mapSeed),
                     &hs.hostNation,
                     &hs.clientNation,
                     AiDifficulty::Passive,
@@ -332,6 +354,32 @@ mod tests {
         assert_eq!(snap["tick"], 10);
         let moved = snap["units"].as_array().unwrap().iter().find(|u| u["id"] == id).unwrap();
         assert_ne!(moved["x"].as_f64().unwrap(), x);
+    }
+
+    #[test]
+    fn everyMapSizeStartsAndMatchesItsPreview() {
+        for (size, tiles) in [("Medium", 96), ("Large", 128), ("Huge", 160)] {
+            let map = json!({"seed": 9, "map": "InlandSea", "size": size});
+            let mut request = map.clone();
+            request["op"] = json!("mapPreview");
+            let mut game = Game::default();
+            let preview = ok(&mut game, request);
+            assert_eq!(preview["width"], tiles);
+            let mut request = map;
+            request["op"] = json!("newMatch");
+            request["nations"] = json!(["roma", "grecia"]);
+            request["ai"] = json!("Easy");
+            ok(&mut game, request);
+            let world = game.world().unwrap();
+            let played: String =
+                view::grid(world, 1, PlayerId(0)).iter().map(|t| char::from(b'0' + t)).collect();
+            assert_eq!(preview["tiles"], played);
+            // Cada capital nasce no lugar marcado na prévia.
+            for (city, spot) in world.cities.iter().zip(preview["capitals"].as_array().unwrap()) {
+                let away = |tile: u32, i: usize| tile.abs_diff(spot[i].as_u64().unwrap() as u32);
+                assert!(away(city.centerTile.0, 0) <= 4 && away(city.centerTile.1, 1) <= 4);
+            }
+        }
     }
 
     #[test]

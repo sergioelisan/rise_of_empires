@@ -11,6 +11,7 @@ pub mod combat;
 pub mod command;
 pub mod data;
 pub mod map;
+pub mod mapgen;
 pub mod math;
 pub mod net;
 pub mod pathfinding;
@@ -27,6 +28,7 @@ pub use data::{
     ResourceKind, TechBranch, TechDef, TechEffect, UnitClass, UnitDef, WonderDef,
 };
 pub use map::{MapGrid, TerrainType};
+pub use mapgen::{MapKind, MapSize, capitalAnchors};
 pub use math::{Fx, Vec2Fx, fxFromHundredths};
 pub use net::{
     DEFAULT_NET_PORT, LOCKSTEP_INPUT_DELAY, LOCKSTEP_TICKS_PER_TURN, LockstepSession,

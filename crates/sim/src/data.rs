@@ -6,6 +6,7 @@ const DEFAULT_UNITS_RON: &str = include_str!("../../../data/units.ron");
 const DEFAULT_BUILDINGS_RON: &str = include_str!("../../../data/buildings.ron");
 const DEFAULT_TECHS_RON: &str = include_str!("../../../data/techs.ron");
 const DEFAULT_NATIONS_RON: &str = include_str!("../../../data/nations.ron");
+const DEFAULT_CITIES_RON: &str = include_str!("../../../data/cities.ron");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum ResourceKind {
@@ -150,6 +151,8 @@ pub enum TechEffect {
     EnemyAttritionPct(i32),
     CommerceCapBonus(i32),
     GatherRatePct(i32),
+    /// Coleta de um só recurso; o limite de coleta dele sobe na mesma proporção.
+    ResourceRatePct(ResourceKind, i32),
     TechDiscountPct(i32),
     VisionBonus(u32),
     RevealMap,
@@ -188,16 +191,33 @@ pub struct BuildingDef {
     pub buildTicks: u32,
     pub visionTiles: u32,
     pub borderRadius: u32,
+    /// Raio do Centro Urbano que é a capital do império.
+    #[serde(default)]
+    pub capitalBorderRadius: u32,
     pub isCityCenter: bool,
     pub isWonder: bool,
+    /// Só dentro do próprio império. Sem isso, vale qualquer lugar fora do território inimigo, com
+    /// rendimento menor longe das cidades.
     pub requiresBorder: bool,
     /// Se verdadeiro (Estaleiro), deve ser posicionado próximo a um tile de água.
     #[serde(default)]
     pub requiresShore: bool,
+    /// Se verdadeiro, tem uma fila de pesquisas: as `TechDef` cujo `building` é este.
+    #[serde(default)]
+    pub researches: bool,
+    /// Recurso que esta construção beneficia nos produtores da mesma cidade (ex.: Moinho e fazendas).
+    #[serde(default)]
+    pub boosts: Option<ResourceKind>,
+    /// Quanto os produtores da cidade rendem a mais, em %.
+    #[serde(default)]
+    pub boostPct: i32,
+    /// Quanto cada uma soma ao limite de coleta do recurso, por minuto.
+    #[serde(default)]
+    pub boostCap: i32,
     pub producesResource: Option<ResourceKind>,
     pub baseGatherRate: i32,
     pub maxWorkers: u32,
-    /// Limite máximo desta edificação por cidade controlada (ex.: 3 Fazendas, 1 Mercado, 1 Templo, 1 Universidade).
+    /// Limite máximo desta edificação por cidade controlada (ex.: 5 Fazendas, 1 Mercado, 1 Templo, 1 Universidade).
     pub maxPerCity: Option<u32>,
     pub attack: i32,
     pub attackRangeHundredths: i32,
@@ -211,6 +231,7 @@ pub struct AgeDef {
     pub id: String,
     pub name: String,
     pub requiredTechs: usize,
+    pub researchTicks: u32,
     pub unitHpBonusPct: i32,
     pub unitAttackBonusPct: i32,
     pub borderBonus: u32,
@@ -221,16 +242,30 @@ pub struct AgeDef {
     pub siegeTitle: String,
 }
 
+/// Biblioteca: onde se avança de era e, salvo indicação, se pesquisa.
+pub const LIBRARY: &str = "archive";
+
+fn libraryId() -> String {
+    LIBRARY.into()
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct TechDef {
     pub id: String,
     pub name: String,
+    /// Construção onde se pesquisa.
+    #[serde(default = "libraryId")]
+    pub building: String,
     pub branch: TechBranch,
     pub level: u8,
     pub minAge: u8,
     pub requires: Option<String>,
     pub cost: ResourceBundle,
     pub effect: TechEffect,
+    pub researchTicks: u32,
+    /// Tiles somados ao raio das fronteiras, além do efeito principal.
+    #[serde(default)]
+    pub borderBonus: u32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -241,7 +276,6 @@ pub struct NationDef {
     pub primaryColorRgb: (u8, u8, u8),
     pub accentColorRgb: (u8, u8, u8),
     pub uniqueUnitId: String,
-    pub cityNames: Vec<String>,
     pub borderRadiusBonus: u32,
     pub foodGatherBonusPct: i32,
     pub knowledgeGatherBonusPct: i32,
@@ -252,6 +286,15 @@ pub struct NationDef {
     pub attritionReductionPct: i32,
     pub citizenTrainSpeedBonusPct: i32,
     pub extraStartingCitizens: u32,
+}
+
+/// Nomes que as cidades de uma civilização podem receber.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CityNames {
+    pub nation: String,
+    pub capital: String,
+    pub cities: Vec<String>,
+    pub villages: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -292,6 +335,7 @@ pub struct GameData {
     pub techs: Vec<TechDef>,
     pub nations: Vec<NationDef>,
     pub wonders: Vec<WonderDef>,
+    pub cityNames: Vec<CityNames>,
 }
 
 impl GameData {
@@ -320,6 +364,7 @@ impl GameData {
             DEFAULT_BUILDINGS_RON,
             DEFAULT_TECHS_RON,
             DEFAULT_NATIONS_RON,
+            DEFAULT_CITIES_RON,
         )
         .expect("dados RON embutidos devem ser válidos")
     }
@@ -334,6 +379,7 @@ impl GameData {
             &read("buildings.ron")?,
             &read("techs.ron")?,
             &read("nations.ron")?,
+            &read("cities.ron")?,
         )
     }
 
@@ -342,6 +388,7 @@ impl GameData {
         buildingsRon: &str,
         techsRon: &str,
         nationsRon: &str,
+        citiesRon: &str,
     ) -> Result<Self, String> {
         let units: Vec<UnitDef> =
             ron::from_str(unitsRon).map_err(|e| format!("erro em units.ron: {e}"))?;
@@ -351,6 +398,8 @@ impl GameData {
             ron::from_str(techsRon).map_err(|e| format!("erro em techs.ron: {e}"))?;
         let nationsFile: NationsFile =
             ron::from_str(nationsRon).map_err(|e| format!("erro em nations.ron: {e}"))?;
+        let cityNames =
+            ron::from_str(citiesRon).map_err(|e| format!("erro em cities.ron: {e}"))?;
         Ok(Self {
             units,
             buildings,
@@ -358,6 +407,7 @@ impl GameData {
             techs: techFile.techs,
             nations: nationsFile.nations,
             wonders: nationsFile.wonders,
+            cityNames,
         })
     }
 
@@ -425,7 +475,19 @@ mod tests {
         assert!(data.units.len() >= 10);
         assert!(data.buildings.len() >= 10);
         assert_eq!(data.ages.len(), 4);
-        assert_eq!(data.techs.len(), 12);
+        assert_eq!(data.techs.iter().filter(|t| t.building == LIBRARY).count(), 12);
+        // Cada construção que beneficia um recurso tem uma técnica por era para ele.
+        for b in data.buildings.iter().filter(|b| b.boosts.is_some()) {
+            let techs: Vec<_> = data.techs.iter().filter(|t| t.building == b.id).collect();
+            assert!(b.researches && b.maxPerCity == Some(1), "{}", b.id);
+            assert_eq!(techs.iter().map(|t| t.minAge).collect::<Vec<_>>(), [0, 1, 2, 3], "{}", b.id);
+            for t in techs {
+                assert!(matches!(t.effect, TechEffect::ResourceRatePct(r, _) if Some(r) == b.boosts), "{}", t.id);
+            }
+        }
+        for tech in &data.techs {
+            assert!(data.building(&tech.building).is_some_and(|b| b.researches), "{}", tech.id);
+        }
         assert_eq!(data.nations.len(), 5);
         assert_eq!(data.wonders.len(), 5);
 
@@ -433,6 +495,12 @@ mod tests {
         for nation in &data.nations {
             let unique = data.unit(&nation.uniqueUnitId).expect("unidade única ausente");
             assert_eq!(unique.nationOnly.as_deref(), Some(nation.id.as_str()));
+            // E tem um banco de nomes de cidade sem repetições.
+            let names = data.cityNames.iter().find(|c| c.nation == nation.id).expect("sem nomes de cidade");
+            let all: Vec<_> =
+                names.cities.iter().chain(&names.villages).chain([&names.capital]).collect();
+            let unique: std::collections::BTreeSet<_> = all.iter().collect();
+            assert!(all.len() > 40 && unique.len() == all.len(), "nomes repetidos em {}", nation.id);
         }
 
         // Antes da criação de Universidades (Era Clássica), pesquisas e avanço para Era 1 não cobram Conhecimento.
@@ -452,7 +520,7 @@ mod tests {
             assert!(c.wood > 0 && c.food == 0 && c.metal == 0 && c.wealth == 0 && c.knowledge == 0);
         }
         assert_eq!(data.building("farm").unwrap().maxWorkers, 1);
-        assert_eq!(data.building("farm").unwrap().maxPerCity, Some(3));
+        assert_eq!(data.building("farm").unwrap().maxPerCity, Some(5));
         assert_eq!(data.building("market").unwrap().maxPerCity, Some(1));
         assert_eq!(data.building("temple").unwrap().maxPerCity, Some(1));
         assert_eq!(data.building("library").unwrap().maxPerCity, Some(1));

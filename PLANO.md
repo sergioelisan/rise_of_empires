@@ -27,7 +27,7 @@ Lockstep 1v1 via TCP**, além de partidas completas contra IA determinística co
 navais e aéreas, minimapa interativo, HUD completa com ícones/tooltips, efeitos sonoros procedurais
 e save/load determinístico em RON.
 
-- `data/` — definições em RON (`units.ron`, `buildings.ron`, `techs.ron`, `nations.ron`), incluindo
+- `data/` — definições em RON (`units.ron`, `buildings.ron`, `techs.ron`, `nations.ron`, `cities.ron`), incluindo
   `dock` (Estaleiro costeiro), `airfield` (Aeródromo), `galley`, `warship` e `airship`/Biplano.
 - `crates/sim` — simulação 100% determinística, sem `f32`:
   - `map.rs` — geração procedural em ponto fixo (`TerrainType`, `heightAt`, passabilidade);
