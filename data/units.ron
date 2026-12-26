@@ -93,7 +93,7 @@
         cost: (food: 40, wood: 70, metal: 0, wealth: 20, knowledge: 0),
     ),
     (
-        // Uma por destino em cada mercado; a renda e as rotas estão em `trade.rs`.
+        // Uma por mercado, que visita os outros um de cada vez; a renda e as rotas estão em `trade.rs`.
         id: "trade_wagon",
         name: "Carruagem de Comércio",
         class: Trade,
@@ -110,6 +110,26 @@
         visionTiles: 6,
         trainTicks: 100,
         cost: (food: 0, wood: 50, metal: 0, wealth: 20, knowledge: 0),
+    ),
+    (
+        // Explora um recurso exclusivo ou, com escolta, toma uma cidade independente; em `sites.rs`.
+        id: "merchant",
+        name: "Mercador",
+        class: Merchant,
+        domain: Land,
+        minAge: 0,
+        nationOnly: None,
+        trainedAt: "market",
+        hp: 80,
+        attack: 0,
+        armor: 0,
+        rangeHundredths: 100,
+        speedHundredths: 280,
+        attackCooldownTicks: 0,
+        visionTiles: 7,
+        trainTicks: 140,
+        maxPerTrainer: 2,
+        cost: (food: 0, wood: 0, metal: 30, wealth: 50, knowledge: 0),
     ),
     (
         id: "siege",
@@ -211,11 +231,12 @@
         cost: (food: 0, wood: 140, metal: 75, wealth: 65, knowledge: 0),
     ),
     (
+        // Na Era da Pólvora se chama Biplano; Dirigível só aparece em partidas salvas de quando existia na Idade Média.
         id: "airship",
         name: "Dirigível",
         class: Air,
         domain: Air,
-        minAge: 2,
+        minAge: 3,
         nationOnly: None,
         trainedAt: "airfield",
         hp: 140,

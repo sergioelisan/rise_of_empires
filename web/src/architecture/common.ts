@@ -370,7 +370,9 @@ export const university: Plan = (c, s) => {
   const { b, m, age, primary, accent } = c;
   b.box(0, -0.04, 0, 2.82, 0.06, 2.82, m.stone);
   b.paving(0, 0.022, 0, 2.78, 2.78, tint(m.stone, 1.12), 0.23);
-  b.at(0, 0.02, -0.42, 0, () => s.library(c), [1.48, 1.5, 1.05]);
+  // Na escala do templo e da biblioteca; ampliada, só na Academia
+  b.at(0, 0.02, -0.42, 0, () => s.library(c), [1.12, 1, 1]);
+  for (const side of [-1, 1]) s.tree(c, side * 1.2, -1.08, 0.7);
   // Tapete da aula e estrado de quem leciona
   b.box(0.25, 0.024, 0.95, 1.9, 0.012, 0.76, primary);
   b.box(0.25, 0.028, 0.95, 1.78, 0.012, 0.64, tint(accent, 0.85));

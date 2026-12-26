@@ -1,10 +1,16 @@
 use serde::{Deserialize, Serialize};
 
+use crate::combat::Stance;
 use crate::data::FormationKind;
 use crate::math::Vec2Fx;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct PlayerId(pub u8);
+
+impl PlayerId {
+    /// Dono da guarda das cidades independentes. Não está em `SimWorld::players`.
+    pub const NATIVE: Self = Self(255);
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct UnitId(pub u32);
@@ -14,6 +20,10 @@ pub struct BuildingId(pub u32);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct CityId(pub u32);
+
+/// Um recurso exclusivo ou uma cidade independente (ver `sites.rs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct SiteId(pub u32);
 
 /// Única forma de alterar a simulação de fora. No multiplayer, é isto que trafega na rede.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,6 +64,9 @@ pub enum Command {
     /// Manda unidades militares explorarem sozinhas o que ainda não foi visto do mapa ou, com
     /// `start: false`, pararem onde estão. Qualquer outra ordem também encerra a exploração.
     Explore { owner: PlayerId, units: Vec<UnitId>, start: bool },
+    /// Muda o modo de combate das tropas, sem mexer nas ordens que elas já têm. A luta que começaram
+    /// sozinhas é revista pelo modo novo, a partir de onde estão.
+    SetStance { owner: PlayerId, units: Vec<UnitId>, stance: Stance },
     /// Põe a ordem no fim da fila de tarefas das unidades, em vez de trocar a atual. Uma construção
     /// é fundada e paga na hora; só a obra espera a vez.
     Queue { command: Box<Command> },
@@ -87,7 +100,10 @@ pub enum Command {
     AssignCommand { owner: PlayerId, units: Vec<UnitId> },
     /// Altera a formação de um grupo com General e o rearranja. Sem um, não faz nada.
     SetFormation { owner: PlayerId, units: Vec<UnitId>, formation: FormationKind },
-    /// Põe carruagens de comércio de volta na rota ou, com `target`, em outra, até esse mercado. Cada
-    /// mercado só tem uma por destino. Qualquer ordem de marcha as tira da rota.
+    /// Põe carruagens de comércio de volta na rota ou, com `target`, manda-as a esse mercado agora; depois
+    /// elas seguem para os outros. Qualquer ordem de marcha as tira da rota.
     Trade { owner: PlayerId, units: Vec<UnitId>, target: Option<BuildingId> },
+    /// Manda os Mercadores de `units` explorarem um recurso exclusivo ou se assentarem numa cidade
+    /// independente. As tropas do grupo vão junto e, se a cidade tiver defensores, os atacam.
+    Settle { owner: PlayerId, units: Vec<UnitId>, site: SiteId },
 }

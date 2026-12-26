@@ -36,7 +36,7 @@ test("toda unidade tem som de seleção, ordem e combate, e todo som tem origem 
   const units = [...(await read("../../data/units.ron")).matchAll(/^ {8}id: "(\w+)",\s+name: "[^"]+",\s+class: (\w+)/gm)];
   assert.ok(units.length > 20, "unidades não encontradas");
   for (const [, kind, unitClass] of units) {
-    for (const action of ["Supply", "Trade"].includes(unitClass) ? ["select", "order"] : ["select", "order", "attack"]) {
+    for (const action of ["Supply", "Trade", "Merchant"].includes(unitClass) ? ["select", "order"] : ["select", "order", "attack"]) {
       const groups = voicesOf(unit(kind, unitClass));
       assert.ok(groups.some((g) => files.includes(`${g}-${action}-1.opus`)), `${kind} sem som de ${action}`);
     }

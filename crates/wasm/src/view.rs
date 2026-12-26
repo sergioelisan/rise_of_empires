@@ -2,8 +2,9 @@
 
 use roeSim::{
     AiDifficulty, BuildingId, CampaignState, Command, FogState, Fx, GameData, MapGrid, MapKind, MapSize, MarketTrade, PlayerId,
-    ResourceKind, SimWorld, TerrainType, Unit, UnitOrder, capitalAnchors,
+    ResourceKind, SimWorld, SiteId, SiteKind, TerrainType, Vec2Fx, Unit, UnitOrder,
 };
+use roeSim::sites::{POST_TICKS, TOWN_TICKS};
 use serde_json::{Value, json};
 
 fn f(v: Fx) -> f64 {
@@ -20,9 +21,12 @@ pub fn gameData(data: &GameData) -> Value {
         "nations": data.nations,
         "wonders": data.wonders,
         "leaders": data.leaders,
+        "sites": data.sites,
         "difficulties": ai.map(|d| json!({ "id": d, "label": d.label() })),
-        "maps": MapKind::ALL.map(|m| json!({ "id": m, "label": m.label(), "summary": m.summary() })),
-        "mapSizes": MapSize::ALL.map(|s| json!({ "id": s, "label": s.label(), "tiles": s.tiles() })),
+        "maps": MapKind::PRESETS.iter().chain(&MapKind::RANDOM).map(|m| json!({
+            "id": m, "label": m.label(), "summary": m.summary(), "preset": m.isPreset(), "climate": m.climate(),
+        })).collect::<Vec<_>>(),
+        "mapSizes": MapSize::ALL.map(|s| json!({ "id": s, "label": s.label(), "tiles": s.tiles(), "maxOpponents": s.maxOpponents() })),
     })
 }
 
@@ -36,6 +40,17 @@ fn orderLabel(order: &UnitOrder) -> &'static str {
         UnitOrder::Build(_) => "Construindo",
         UnitOrder::Repair(_) => "Reformando",
         UnitOrder::Trade => "Em rota de comércio",
+        UnitOrder::Settle(_) => "A caminho do destino",
+    }
+}
+
+/// O que um Mercador faz no recurso ou na cidade independente aonde foi mandado.
+fn settling(w: &SimWorld, u: &Unit, id: SiteId) -> &'static str {
+    match w.site(id) {
+        Some(s) if s.kind == SiteKind::City && w.isGuarded(s) => "Espera as tropas vencerem a guarda",
+        Some(s) if s.claimant == Some(u.owner) && s.kind == SiteKind::City => "Assentando-se na cidade",
+        Some(s) if s.claimant == Some(u.owner) => "Erguendo o entreposto",
+        _ => orderLabel(&u.order),
     }
 }
 
@@ -59,6 +74,7 @@ fn taskIcon(w: &SimWorld, task: &Command) -> String {
             None => "metal",
         },
         Command::AttackUnit { .. } | Command::AttackBuilding { .. } => "attack",
+        Command::Settle { site, .. } => w.site(*site).map_or("move", |s| if s.kind == SiteKind::City { "free_city" } else { s.def.as_str() }),
         _ => "move",
     };
     id.into()
@@ -78,7 +94,7 @@ fn waypoints(u: &Unit) -> Vec<[f64; 2]> {
 
 /// Rota de uma carruagem de comércio.
 fn route(w: &SimWorld, u: &Unit) -> Value {
-    u.route.map_or(Value::Null, |r| json!({
+    u.route.as_ref().map_or(Value::Null, |r| json!({
         "home": r.home, "target": r.target, "returning": r.returning,
         "trading": u.order == UnitOrder::Trade, "active": w.isTrading(u),
     }))
@@ -90,8 +106,11 @@ pub fn snapshot(w: &SimWorld) -> Value {
         "width": w.map.width,
         "height": w.map.height,
         "seed": w.map.seed,
+        "climate": w.map.climate,
+        "plan": w.map.plan,
         "winner": w.winner,
         "territoryVersion": w.territory.version,
+        "roadVersion": w.roadVersion,
         "players": w.players.iter().map(|p| json!({
             "id": p.id,
             "nation": p.nationId,
@@ -105,6 +124,7 @@ pub fn snapshot(w: &SimWorld) -> Value {
             "wonders": p.wondersBuilt,
             "fogVersion": p.fogVersion,
             "ai": p.aiDifficulty.map(AiDifficulty::label),
+            "defeatedBy": p.defeatedBy,
         })).collect::<Vec<_>>(),
         "units": w.units.iter().map(|u| json!({
             "id": u.id,
@@ -119,10 +139,12 @@ pub fn snapshot(w: &SimWorld) -> Value {
             "hp": u.hp, "maxHp": u.maxHp, "attack": u.attack, "armor": u.armor,
             "lunging": u.attackCooldownMax > 0
                 && u.attackCooldown > u.attackCooldownMax.saturating_sub(5),
+            "afloat": w.isAfloat(u),
             "tier": u.eraTier,
-            "order": if u.exploring { "Explorando" } else { orderLabel(&u.order) },
+            "order": if u.exploring { "Explorando" } else if u.isReturning() { "Voltando ao posto" } else if let UnitOrder::Settle(id) = u.order { settling(w, u, id) } else { orderLabel(&u.order) },
             "idle": u.order == UnitOrder::Idle && !u.exploring,
             "exploring": u.exploring,
+            "stance": u.stance,
             "tasks": u.tasks.iter().map(|t| taskIcon(w, t)).collect::<Vec<_>>(),
             "waypoints": waypoints(u),
             "attrition": u.inEnemyTerritory && !u.supplied,
@@ -162,6 +184,12 @@ pub fn snapshot(w: &SimWorld) -> Value {
             "autoRally": b.autoRally,
             "city": b.cityId,
         })).collect::<Vec<_>>(),
+        "sites": w.sites.iter().map(|s| json!({
+            "id": s.id, "kind": s.kind, "def": s.def, "tile": s.tile, "holder": s.holder, "post": s.post,
+            "claimant": s.claimant, "guarded": s.kind == SiteKind::City && w.isGuarded(s),
+            "progress": f64::from(s.progress) / f64::from(if s.kind == SiteKind::City { TOWN_TICKS } else { POST_TICKS }),
+            "houses": s.houses,
+        })).collect::<Vec<_>>(),
         "cities": w.cities.iter().map(|c| json!({
             "id": c.id, "owner": c.owner, "name": c.name, "tile": c.centerTile,
             "building": c.buildingId, "capital": w.isCapital(c), "range": w.cityRange(c),
@@ -169,6 +197,8 @@ pub fn snapshot(w: &SimWorld) -> Value {
         })).collect::<Vec<_>>(),
         "combat": w.combatEvents.iter().map(|e| json!({
             "tick": e.tick,
+            "owner": e.owner,
+            "victim": e.victim,
             "from": [f(e.from.x), f(e.from.y)],
             "to": [f(e.to.x), f(e.to.y)],
             "ranged": e.isRanged,
@@ -180,10 +210,10 @@ pub fn snapshot(w: &SimWorld) -> Value {
 /// Rotas de um mercado. Os ganhos por minuto não incluem o bônus do império.
 fn trade(t: &MarketTrade) -> Value {
     json!({
-        "market": t.market, "city": t.city, "owned": t.owned, "active": t.active,
+        "market": t.market, "city": t.city, "wagon": t.wagon, "owned": t.owned, "active": t.active,
         "efficiency": t.efficiency, "income": f64::from(t.income) / 100.0,
         "destinations": t.destinations.iter().map(|d| json!({
-            "market": d.market, "city": d.city, "wagon": d.wagon, "state": d.state, "income": f64::from(d.income) / 100.0,
+            "market": d.market, "city": d.city, "state": d.state, "current": d.current, "income": f64::from(d.income) / 100.0,
         })).collect::<Vec<_>>(),
     })
 }
@@ -207,6 +237,9 @@ fn production(w: &SimWorld, player: PlayerId) -> Value {
             })).collect::<Vec<_>>(),
             "bonusPct": p.bonusPct,
             "passive": p.passive,
+            "siteIncome": p.siteIncome,
+            "sitePct": p.sitePct,
+            "siteBeyondPct": p.siteBeyondPct,
             "trade": p.trade.iter().map(trade).collect::<Vec<_>>(),
             "cap": p.cap,
             "generalCap": p.generalCap,
@@ -296,17 +329,32 @@ fn terrainCode(tile: TerrainType) -> u8 {
         TerrainType::Forest => 3,
         TerrainType::Hill => 4,
         TerrainType::Mountain => 5,
+        TerrainType::River => 6,
     }
 }
 
-/// Um dígito por tile, linha a linha, e o lugar das duas capitais.
-pub fn mapPreview(map: &MapGrid) -> Value {
+/// Um dígito por tile, linha a linha, e o lugar das capitais.
+pub fn mapPreview(map: &MapGrid, sites: &[(u32, u32)]) -> Value {
     json!({
         "width": map.width,
         "height": map.height,
         "tiles": map.tiles().iter().map(|&t| char::from(b'0' + terrainCode(t))).collect::<String>(),
-        "capitals": capitalAnchors(map.width, map.height),
+        "capitals": sites,
     })
+}
+
+fn pieces(list: &[Vec<Vec2Fx>]) -> Vec<Vec<[f64; 2]>> {
+    list.iter().map(|piece| piece.iter().map(|p| [f(p.x), f(p.y)]).collect()).collect()
+}
+
+/// As ruas das cidades: por onde passam e os trechos à vista.
+pub fn streets(w: &mut SimWorld) -> Value {
+    w.currentStreets().iter().map(|s| json!({ "owner": s.owner, "tiles": s.tiles, "pieces": pieces(&s.pieces) })).collect()
+}
+
+/// Trechos abertos das estradas entre mercados.
+pub fn roads(w: &SimWorld) -> Value {
+    w.roadPieces().iter().map(|(owner, list)| json!({ "owner": owner, "pieces": pieces(list) })).collect()
 }
 
 pub fn grid(w: &SimWorld, kind: u32, player: PlayerId) -> Vec<u8> {

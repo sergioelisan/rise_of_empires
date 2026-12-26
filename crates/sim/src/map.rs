@@ -1,5 +1,8 @@
+use std::sync::OnceLock;
+
 use serde::{Deserialize, Serialize};
 
+use crate::mapgen::MapPlan;
 use crate::math::{Fx, Vec2Fx};
 
 /// Tipos de terreno da simulação. Determinam passabilidade e, nas fases seguintes, recursos.
@@ -11,12 +14,40 @@ pub enum TerrainType {
     Forest,
     Hill,
     Mountain,
+    /// Rio raso: as tropas o atravessam a pé, devagar. Não se constrói nele, e navios não passam.
+    River,
+}
+
+/// O que muda na aparência do mapa. As regras são as mesmas em todos.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Climate {
+    #[default]
+    Temperate,
+    Desert,
+    Snow,
+    Tropical,
+}
+
+/// O que um lugar reservado do mapa pode receber.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SiteKind {
+    /// Recurso exclusivo.
+    Resource,
+    /// Cidade independente.
+    City,
+}
+
+/// Lugar que o gerador deixa plano, sem mata, montanha nem rio, longe das capitais.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MapSite {
+    pub tile: (u32, u32),
+    pub kind: SiteKind,
 }
 
 impl TerrainType {
     /// Unidades terrestres podem atravessar este tile.
     pub fn isPassable(self) -> bool {
-        matches!(self, Self::Sand | Self::Grass | Self::Hill)
+        matches!(self, Self::Sand | Self::Grass | Self::Hill | Self::River)
     }
 }
 
@@ -27,11 +58,32 @@ pub struct MapGrid {
     pub width: u32,
     pub height: u32,
     pub seed: u64,
+    #[serde(default)]
+    pub climate: Climate,
+    /// De onde o mapa veio, para outra partida poder usá-lo; falta nos saves antigos.
+    #[serde(default)]
+    pub plan: Option<MapPlan>,
+    #[serde(default)]
+    pub sites: Vec<MapSite>,
     #[serde(with = "crate::pack::heights")]
     heights: Vec<Fx>,
     #[serde(with = "crate::pack::tiles")]
     tiles: Vec<TerrainType>,
+    #[serde(skip)]
+    lands: OnceLock<Lands>,
 }
+
+/// Terras separadas pelo mar.
+#[derive(Clone, Debug)]
+struct Lands {
+    /// Número da terra de cada tile; 0 no mar.
+    labels: Vec<u16>,
+    /// Tamanho de cada uma, em tiles; o do mar é zero.
+    sizes: Vec<u32>,
+}
+
+/// Terras menores que isto, em tiles, são rochedos: não valem uma travessia.
+const ISLET: u32 = 120;
 
 impl MapGrid {
     /// Nível da superfície da água em unidades de mundo.
@@ -45,6 +97,10 @@ impl MapGrid {
             width,
             height,
             seed: 0,
+            climate: Climate::Temperate,
+            plan: None,
+            sites: Vec::new(),
+            lands: OnceLock::new(),
             heights: vec![Fx::ZERO; vertexCount],
             tiles: vec![TerrainType::Grass; tileCount],
         }
@@ -56,6 +112,7 @@ impl MapGrid {
             return;
         }
         self.tiles[(y * self.width + x) as usize] = tile;
+        self.lands = OnceLock::new();
         if tile == TerrainType::Water {
             let stride = self.width + 1;
             let depth = -(Fx::from_num(35) / Fx::from_num(100));
@@ -76,13 +133,14 @@ impl MapGrid {
         width: u32,
         height: u32,
         seed: u64,
+        climate: Climate,
         mut heights: Vec<Fx>,
         tiles: Vec<TerrainType>,
     ) -> Self {
         for height in &mut heights {
             *height = Fx::from_bits((height.to_bits() + (1 << 21)) & !((1 << 22) - 1));
         }
-        Self { width, height, seed, heights, tiles }
+        Self { width, height, seed, climate, plan: None, sites: Vec::new(), heights, tiles, lands: OnceLock::new() }
     }
 
     /// Altura do vértice `(vx, vy)` da malha do terreno.
@@ -145,6 +203,54 @@ impl MapGrid {
 
     pub fn tiles(&self) -> &[TerrainType] {
         &self.tiles
+    }
+
+    fn lands(&self) -> &Lands {
+        self.lands.get_or_init(|| {
+            let (w, h) = (self.width as usize, self.height as usize);
+            let mut lands = Lands { labels: vec![0; self.tiles.len()], sizes: vec![0] };
+            let mut open = Vec::new();
+            for start in 0..self.tiles.len() {
+                if self.tiles[start] == TerrainType::Water || lands.labels[start] != 0 {
+                    continue;
+                }
+                // Mais terras do que cabem no número só num mapa de rochedos: as que passam ficam juntas na última.
+                let label = u16::try_from(lands.sizes.len()).unwrap_or(u16::MAX);
+                if usize::from(label) == lands.sizes.len() {
+                    lands.sizes.push(0);
+                }
+                lands.labels[start] = label;
+                open.push(start);
+                while let Some(i) = open.pop() {
+                    lands.sizes[usize::from(label)] += 1;
+                    let (x, y) = (i % w, i / w);
+                    let around = [(x > 0, i.wrapping_sub(1)), (x + 1 < w, i + 1), (y > 0, i.wrapping_sub(w)), (y + 1 < h, i + w)];
+                    for (_, n) in around.into_iter().filter(|(inside, _)| *inside) {
+                        if self.tiles[n] != TerrainType::Water && lands.labels[n] == 0 {
+                            lands.labels[n] = label;
+                            open.push(n);
+                        }
+                    }
+                }
+            }
+            lands
+        })
+    }
+
+    /// A terra a que o tile pertence: as que o mar separa têm números diferentes. `None` no mar.
+    pub fn landAt(&self, tx: u32, ty: u32) -> Option<u16> {
+        self.tile(tx, ty)?;
+        Some(self.lands().labels[(ty * self.width + tx) as usize]).filter(|&land| land != 0)
+    }
+
+    /// Se do tile se chega por terra ao outro, sem contar matas, montanhas e construções no caminho.
+    pub fn sameLand(&self, a: (u32, u32), b: (u32, u32)) -> bool {
+        self.landAt(a.0, a.1).is_some_and(|land| self.landAt(b.0, b.1) == Some(land))
+    }
+
+    /// Se há mais de uma terra que valha uma travessia.
+    pub fn hasOverseas(&self) -> bool {
+        self.lands().sizes.iter().filter(|&&size| size >= ISLET).count() > 1
     }
 
     pub fn heights(&self) -> &[Fx] {

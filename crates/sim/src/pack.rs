@@ -85,7 +85,7 @@ impl Tile for TerrainType {
         self as i64
     }
     fn fromCode(code: i64) -> Option<Self> {
-        [Self::Water, Self::Sand, Self::Grass, Self::Forest, Self::Hill, Self::Mountain].into_iter().find(|t| t.code() == code)
+        [Self::Water, Self::Sand, Self::Grass, Self::Forest, Self::Hill, Self::Mountain, Self::River].into_iter().find(|t| t.code() == code)
     }
 }
 
@@ -185,6 +185,40 @@ pub mod heights {
     }
 }
 
+/// Tiles de uma estrada: o passo a partir do anterior e se já foi aberto.
+pub mod road {
+    use super::*;
+    use crate::roads::RoadTile;
+
+    pub fn serialize<S: Serializer>(tiles: &[RoadTile], serializer: S) -> Result<S::Ok, S::Error> {
+        let mut out = String::new();
+        let mut last = (0i64, 0i64);
+        for tile in tiles {
+            let at = (i64::from(tile.at.0), i64::from(tile.at.1));
+            write(&mut out, at.0 - last.0);
+            write(&mut out, at.1 - last.1);
+            write(&mut out, i64::from(tile.built));
+            last = at;
+        }
+        serializer.serialize_str(&out)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<RoadTile>, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        let mut letters = text.bytes();
+        let mut last = (0i64, 0i64);
+        let mut tiles = Vec::new();
+        while let Some(dx) = read(&mut letters) {
+            let mut more = || read(&mut letters).unwrap_or_else(|| Err("estrada cortada".into()));
+            let (dx, dy, built) = (dx.map_err(Error::custom)?, more().map_err(Error::custom)?, more().map_err(Error::custom)?);
+            last = (last.0.wrapping_add(dx), last.1.wrapping_add(dy));
+            let coordinate = |v: i64| u32::try_from(v).map_err(|_| Error::custom("estrada fora do mapa"));
+            tiles.push(RoadTile { at: (coordinate(last.0)?, coordinate(last.1)?), built: built != 0 });
+        }
+        Ok(tiles)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -223,6 +257,6 @@ mod tests {
         assert_eq!(grids.heights[2], Fx::ONE);
         let new = ron::to_string(&grids).unwrap();
         assert_eq!(ron::from_str::<Grids>(&new).unwrap(), grids);
-        assert!(ron::from_str::<Grids>(&new.replace("ground:\"", "ground:\"MC")).is_err(), "tile que não existe");
+        assert!(ron::from_str::<Grids>(&new.replace("ground:\"", "ground:\"OC")).is_err(), "tile que não existe");
     }
 }

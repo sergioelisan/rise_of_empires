@@ -5,7 +5,7 @@ import type * as THREE from "three";
 import { Builder } from "../architecture/builder";
 import type { Rgb } from "../lowpoly";
 import type { UnitClass } from "../types";
-import { WOOD } from "../architecture/kit";
+import { beast, sack, WOOD } from "../architecture/kit";
 import { ballista } from "./emblems";
 import type { WeaponName } from "./gear";
 import { emperor, general } from "./general";
@@ -121,6 +121,16 @@ export function buildUnitMesh(look: UnitLook): THREE.BufferGeometry {
       break;
     case "Trade":
       tradeCart(b, army, tier, player, (x, y) => b.at(x, y, 0, 0, () => soldier(b, army.citizen[tier], player, { seated: true }), 0.8));
+      break;
+    case "Merchant":
+      // A pé, com a mula carregada atrás
+      b.at(0.24, 0, 0.1, 0, () => soldier(b, army.citizen[tier], player, { back: "basket" }));
+      b.at(-0.38, 0, -0.06, Math.PI / 2, () => {
+        beast(b, 0, 0, 0, 0.78, [0.3, 0.22, 0.16], { head: [0.36, 0.28, 0.21] });
+        b.box(0, 0.42, -0.06, 0.24, 0.05, 0.34, look.primary);
+        for (const side of [-1, 1]) b.box(side * 0.18, 0.26, -0.06, 0.13, 0.2, 0.28, WOOD);
+        sack(b, 0, 0.46, -0.08, 0.1, look.accent);
+      });
       break;
     case "Naval": ship(b, army, kind === "warship", tier, player); break;
     case "Air": aircraft(b, army, tier, player); break;

@@ -25,8 +25,9 @@ export function voicesOf({ kind, class: unitClass }: Kind): string[] {
   const group = unitClass.toLowerCase();
   if (LEADERS.has(kind)) return ["leader", group];
   if (kind.includes("elephant")) return [`elephant-${group}`, "elephant", group];
-  // As duas carruagens soam iguais.
+  // As duas carruagens soam iguais, e o Mercador responde como um cidadão.
   if (unitClass === "Trade") return [group, "supply"];
+  if (unitClass === "Merchant") return [group, "citizen"];
   // O cidadão que luta soa como a infantaria.
   return group === "citizen" ? [group, "infantry"] : [group];
 }

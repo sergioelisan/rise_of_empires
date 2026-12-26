@@ -85,6 +85,8 @@ struct Passable {
     version: u64,
     territoryVersion: u64,
     area: Area,
+    /// No domínio anfíbio, só a parte em terra: é nela que as viagens até um prédio ou uma mata terminam.
+    ashore: Option<Area>,
     /// Só nos mapas grandes.
     regions: Option<RegionMap>,
     routes: Vec<Cached<Vec<u32>, Route>>,
@@ -132,6 +134,7 @@ impl Passable {
             avoidRivalsOf: ground.avoidRivalsOf.map(|(me, _)| me),
             version: ground.version,
             territoryVersion: ground.avoidRivalsOf.map_or(0, |(_, t)| t.version),
+            ashore: Self::ashore(ground),
             area,
             regions,
             routes: Vec::new(),
@@ -141,11 +144,32 @@ impl Passable {
         }
     }
 
+    fn ashore(ground: Ground) -> Option<Area> {
+        let (width, height) = (ground.map.width as i32, ground.map.height as i32);
+        (ground.domain == MovementDomain::Amphibious).then(|| {
+            Area { x0: 0, y0: 0, width, height, tiles: Self::tiles(Ground { domain: MovementDomain::Land, ..ground }) }
+        })
+    }
+
+    /// Onde um caminho até `target` termina (ver `Area::ends`).
+    fn ends(area: &Area, ashore: Option<&Area>, target: (u32, u32)) -> Vec<(i32, i32)> {
+        match ashore {
+            Some(ashore) if !area.at(target.0 as i32, target.1 as i32) => ashore.ends(target),
+            _ => area.ends(target),
+        }
+    }
+
     fn tiles(Ground { map, blocked, domain, avoidRivalsOf, .. }: Ground) -> Vec<bool> {
         let mut tiles: Vec<bool> = match domain {
             MovementDomain::Land => map.tiles().iter().zip(blocked).map(|(t, &b)| t.isPassable() && !b).collect(),
             MovementDomain::Naval => map.tiles().iter().map(|&t| t == TerrainType::Water).collect(),
             MovementDomain::Air => vec![true; map.tiles().len()],
+            MovementDomain::Amphibious => map
+                .tiles()
+                .iter()
+                .zip(blocked)
+                .map(|(&t, &b)| t == TerrainType::Water || (t.isPassable() && !b))
+                .collect(),
         };
         if let Some((me, territory)) = avoidRivalsOf {
             for (tile, owner) in tiles.iter_mut().zip(territory.owners()) {
@@ -180,6 +204,7 @@ impl Passable {
             regions.update(&tiles, &changed);
         }
         self.area.tiles = tiles;
+        self.ashore = Self::ashore(ground);
         self.routes.clear();
         self.goals.clear();
         self.fields.clear();
@@ -206,13 +231,13 @@ impl Passable {
         }
         let Some(regions) = &self.regions else {
             let local = cached(&mut self.fields, target, tick, |_| {
-                Local { field: FlowField::new(&self.area, &self.area.ends(target)), area: None }
+                Local { field: FlowField::new(&self.area, &Self::ends(&self.area, self.ashore.as_ref(), target)), area: None }
             });
             return local.field.directionAt(&self.area, from.0, from.1);
         };
 
         let goal = cached(&mut self.goals, target, tick, |_| {
-            let ends = self.area.ends(target);
+            let ends = Self::ends(&self.area, self.ashore.as_ref(), target);
             let mut goal: Vec<u32> = ends.into_iter().filter_map(|(x, y)| regions.at(x as u32, y as u32)).collect();
             goal.sort_unstable();
             goal.dedup();
@@ -243,7 +268,7 @@ impl Passable {
             cached(&mut self.fields, target, tick, |_| {
                 let near: Vec<u32> = (0u32..).zip(&route.costs).filter(|(_, cost)| **cost <= LEG).map(|(n, _)| n).collect();
                 let area = crop(regions, &near);
-                Local { field: FlowField::new(&area, &self.area.ends(target)), area: Some(area) }
+                Local { field: FlowField::new(&area, &Self::ends(&self.area, self.ashore.as_ref(), target)), area: Some(area) }
             })
         } else {
             // Longe dele: até a região no fim do próximo trecho, só por regiões mais perto do destino que
@@ -341,6 +366,9 @@ pub fn isDomainTilePassable(
         }
         MovementDomain::Naval => map.tile(tx, ty) == Some(TerrainType::Water),
         MovementDomain::Air => true,
+        MovementDomain::Amphibious => {
+            map.tile(tx, ty) == Some(TerrainType::Water) || isDomainTilePassable(map, blocked, MovementDomain::Land, tx, ty)
+        }
     }
 }
 

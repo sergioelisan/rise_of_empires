@@ -3,6 +3,9 @@
 
 import { media } from "./media";
 
+/** As que soam como outra. */
+const SAME: Record<string, string> = { trading_post: "market" };
+
 const FILES = import.meta.glob<string>("./ambience/*.opus", { eager: true, query: "?url", import: "default" });
 
 /** Segundos para um som sair quando outro o substitui ou o jogo fica mudo. */
@@ -16,7 +19,7 @@ export function createAmbience(context: AudioContext, output: AudioNode) {
 
   async function load(kind: string): Promise<AudioBuffer | null> {
     try {
-      const url = FILES[`./ambience/${kind}.opus`];
+      const url = FILES[`./ambience/${SAME[kind] ?? kind}.opus`];
       if (!url) throw new Error("sem gravação");
       const response = await fetch(media(url).url);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);

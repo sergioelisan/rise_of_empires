@@ -4,18 +4,23 @@
 import { FOG, type Game } from "./game";
 import { media } from "./media";
 import { createMood, type Mood } from "./mood";
+import { shuffle } from "./playlist";
 
 type Scene = "menu" | Mood;
 
 const FILES = import.meta.glob<string>("./music/*.opus", { eager: true, query: "?url", import: "default" });
 
-const SCENES: Record<Scene, { tracks: string[]; volume: number }> = {
+/** Com `shuffled`, a ordem é sorteada, e cada partida começa por outra faixa. */
+const SCENES: Record<Scene, { tracks: string[]; volume: number; shuffled?: boolean }> = {
   menu: { tracks: ["our-story-begins"], volume: 0.9 },
-  peace: { tracks: ["angevin", "ascending-the-vale", "tabuk", "ishikari-lore", "eastern-thought"], volume: 0.56 },
+  peace: { tracks: ["angevin", "ascending-the-vale", "tabuk", "ishikari-lore", "eastern-thought"], volume: 0.56, shuffled: true },
   battle: { tracks: ["five-armies", "anglozulu", "full-on"], volume: 0.8 },
   winning: { tracks: ["at-launch", "mighty-and-meek"], volume: 0.8 },
   losing: { tracks: ["dark-times", "lost-time"], volume: 0.8 },
 };
+
+/** A última faixa sorteada, para o jogo não abrir de novo com ela. */
+const LAST_KEY = "roe-music-last";
 
 /** Segundos para uma faixa entrar ou sair; mudo é quase imediato. */
 const FADE = 4;
@@ -24,7 +29,9 @@ const MUTE_FADE = 0.4;
 const PAUSED = 0.4;
 
 /** Uma lista de faixas com o próprio volume. Fora de cena ela pausa, e depois continua de onde parou. */
-function createDeck(tracks: string[], playable: () => boolean, refused: () => void, context: AudioContext) {
+function createDeck(
+  tracks: string[], shuffled: boolean, playable: () => boolean, refused: () => void, context: AudioContext,
+) {
   const audio = new Audio();
   audio.preload = "auto";
   // O iPhone ignora `volume`: ali quem faz a passagem suave e o ajuste das Opções é um GainNode.
@@ -34,24 +41,28 @@ function createDeck(tracks: string[], playable: () => boolean, refused: () => vo
     gain = new GainNode(context, { gain: 0 });
     context.createMediaElementSource(audio).connect(gain).connect(context.destination);
   }
-  let index = -1;
+  let queue: string[] = [];
+  let track: string | null = null;
   let level = 0;
   let alive = true;
 
   /** Pelo blob, a faixa toca igual no navegador e no protocolo `app://` do Electron. */
   async function next(): Promise<void> {
-    index = (index + 1) % tracks.length;
-    if (!FILES[`./music/${tracks[index]}.opus`]) return;
-    const { url, type } = media(FILES[`./music/${tracks[index]}.opus`]);
+    if (!queue.length) queue = shuffled ? shuffle(tracks, track ?? localStorage.getItem(LAST_KEY)) : [...tracks];
+    const chosen = queue.shift()!;
+    track = chosen;
+    if (shuffled) localStorage.setItem(LAST_KEY, chosen);
+    if (!FILES[`./music/${chosen}.opus`]) return;
+    const { url, type } = media(FILES[`./music/${chosen}.opus`]);
     try {
       const response = await fetch(url);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const blob = await response.blob();
-      if (!alive) return;
+      if (!alive || track !== chosen) return;
       if (audio.src) URL.revokeObjectURL(audio.src);
       audio.src = URL.createObjectURL(new Blob([blob], { type }));
     } catch (error) {
-      console.warn(`música indisponível: ${tracks[index]}`, error);
+      console.warn(`música indisponível: ${chosen}`, error);
     }
   }
   audio.addEventListener("ended", () => void next());
@@ -61,7 +72,7 @@ function createDeck(tracks: string[], playable: () => boolean, refused: () => vo
     fade(target: number, step: number, master: number): void {
       level = level < target ? Math.min(target, level + step) : Math.max(target, level - step);
       if (level > 0 || target > 0) {
-        if (index < 0) void next();
+        if (track === null) void next();
         // O ouvido percebe o volume em escala quadrática.
         const volume = level * level * master;
         if (gain) gain.gain.value = volume;
@@ -70,6 +81,13 @@ function createDeck(tracks: string[], playable: () => boolean, refused: () => vo
       } else if (!audio.paused) audio.pause();
     },
     pause: () => audio.pause(),
+    /** Partida nova: a lista sorteada passa à próxima faixa, a não ser que ainda se ouça a atual. */
+    restart(): void {
+      if (!shuffled || track === null || level > 0) return;
+      if (audio.src) URL.revokeObjectURL(audio.src);
+      audio.removeAttribute("src");
+      void next();
+    },
     /** Dentro de um toque: libera este elemento para tocar depois, sem outro toque. */
     unlock(): void {
       if (!audio.paused) return;
@@ -101,8 +119,9 @@ export function createMusic(game: Game, signal: AbortSignal, context: AudioConte
     if (document.hidden) for (const deck of decks) deck.pause();
   }, { signal });
 
-  const decks = Object.entries(SCENES).map(([scene, { tracks, volume }]) => ({
-    scene, volume: Math.sqrt(volume), ...createDeck(tracks, () => !blocked, () => void (blocked = true), context),
+  const decks = Object.entries(SCENES).map(([scene, { tracks, volume, shuffled = false }]) => ({
+    scene, volume: Math.sqrt(volume),
+    ...createDeck(tracks, shuffled, () => !blocked, () => void (blocked = true), context),
   }));
 
   let mood = createMood();
@@ -113,6 +132,7 @@ export function createMusic(game: Game, signal: AbortSignal, context: AudioConte
     if (game.mode !== "playing" && game.mode !== "paused") return "menu";
     const { snap, localPlayer: me } = game;
     if (world !== game.worldId || snap.tick < lastTick) mood = createMood();
+    if (world !== game.worldId) for (const deck of decks) deck.restart();
     world = game.worldId;
     lastTick = snap.tick;
     return mood.update({

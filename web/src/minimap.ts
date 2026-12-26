@@ -1,15 +1,12 @@
 import { CHUNK } from "./chunks";
+import { MINIMAP_COLORS } from "./climate";
 import { h } from "./dom";
-import { FOG, NO_OWNER, type Game } from "./game";
-import type { ByteRgb } from "./types";
+import { FOG, NATIVE, NO_OWNER, type Game } from "./game";
+import type { ByteRgb, Tile } from "./types";
 
 /** Largura do desenho em pixels; a altura é a metade, como nos tiles 2:1 da câmera. */
 const WIDTH = 640;
 const REFRESH_SECONDS = 0.1;
-/** Na ordem de `TERRAIN`. */
-const TERRAIN_COLORS: ByteRgb[] = [
-  [74, 104, 118], [212, 190, 142], [150, 152, 96], [84, 104, 62], [168, 146, 92], [112, 114, 118],
-];
 const UNEXPLORED: ByteRgb = [58, 44, 32];
 
 /** Losango na projeção da câmera: o canto (0, 0) do mapa em cima e o (largura, 0) à direita. */
@@ -50,8 +47,13 @@ export function createMinimap(game: Game) {
     }
     if (e.buttons & 1) [game.camera.x, game.camera.z] = target(e);
     else if (e.type === "pointerdown" && e.button === 2 && (game.selectedUnits.length || game.trainingBuilding)) {
-      if (game.selectedUnits.length) game.moveSelected(...target(e), e.shiftKey);
-      else game.setRally(...target(e));
+      const spot = target(e);
+      // Num recurso ou cidade independente, vale o mesmo que o clique direito no mapa; a marca é maior que ele.
+      const near = game.snap.sites.find((s) => game.fogAt(s.tile) !== FOG.unexplored &&
+        Math.hypot(s.tile[0] - spot[0], s.tile[1] - spot[1]) <= 10 / scale());
+      if (game.selectedUnits.length && !(near && game.settle(near, e.shiftKey))) game.moveSelected(...spot, e.shiftKey);
+      if (game.selectedUnits.length) return game.playSound("order");
+      game.setRally(...spot);
       game.playSound("order");
     }
   }
@@ -64,11 +66,11 @@ export function createMinimap(game: Game) {
 
   /** Cor de um tile no minimapa, com a névoa e as fronteiras. */
   function paintTile(tx: number, ty: number, colorOf: (owner: number) => ByteRgb): void {
-    const { width: w, height: h, tiles } = game.map;
+    const { width: w, height: h, tiles, climate } = game.map;
     const i = ty * w + tx;
     const owner = game.owners[i];
     const fog = game.fogAt([tx, ty]);
-    let color = TERRAIN_COLORS[tiles[i]];
+    let color = MINIMAP_COLORS[climate][tiles[i]];
     if (fog === FOG.unexplored) color = UNEXPLORED;
     else if (owner !== NO_OWNER) {
       const nation = colorOf(owner);
@@ -85,7 +87,7 @@ export function createMinimap(game: Game) {
   /** Repinta só os pedaços do mapa em que a névoa ou as fronteiras mudaram. */
   function paintGround(colorOf: (owner: number) => ByteRgb): void {
     const { width: w, height: h } = game.map;
-    const world = `${game.worldId}:${game.showFog}`;
+    const world = `${game.worldId}:${game.foggy}`;
     if (paintedWorld !== world) {
       paintedWorld = world;
       painted.clear();
@@ -126,6 +128,21 @@ export function createMinimap(game: Game) {
     context.clearRect(0, 0, canvas.width, canvas.height);
     context.setTransform(k, k / 2, -k, k / 2, h * k, 0);
     context.drawImage(ground, 0, 0);
+    // Estradas, na mesma projeção, em tiles; das inimigas, só o que já exploramos.
+    context.beginPath();
+    for (const { owner, pieces } of game.roads) {
+      const seen = ([x, z]: Tile) => owner === game.localPlayer || game.fogAt(game.tileAt(x, z)) !== FOG.unexplored;
+      for (const piece of pieces) {
+        for (let i = 1; i < piece.length; i++) {
+          if (!seen(piece[i - 1]) || !seen(piece[i])) continue;
+          context.moveTo(...piece[i - 1]);
+          context.lineTo(...piece[i]);
+        }
+      }
+    }
+    context.strokeStyle = "#5b3d22";
+    context.lineWidth = 2 / k;
+    context.stroke();
     context.resetTransform();
 
     for (const b of game.snap.buildings) {
@@ -139,11 +156,30 @@ export function createMinimap(game: Game) {
       mark(bx + 0.5, by + 0.5, major ? 13 : 6, color);
     }
 
+    // Recursos exclusivos em losango; cidades independentes, em círculo, com a cor de quem as controla.
+    for (const site of game.snap.sites) {
+      if (game.fogAt(site.tile) === FOG.unexplored) continue;
+      const [px, py] = project(site.tile[0] + 0.5, site.tile[1] + 0.5);
+      const color = site.holder === null ? [255, 246, 220] : colorOf(site.holder).map((c) => c + 45);
+      context.beginPath();
+      if (site.kind === "City") context.arc(px, py, 7, 0, 2 * Math.PI);
+      else {
+        context.moveTo(px, py - 8);
+        for (const [dx, dy] of [[8, 0], [0, 8], [-8, 0]]) context.lineTo(px + dx, py + dy);
+        context.closePath();
+      }
+      context.fillStyle = `rgb(${color.join(" ")})`;
+      context.strokeStyle = site.kind === "City" ? "#3a2412" : "#a8741a";
+      context.lineWidth = 3;
+      context.fill();
+      context.stroke();
+    }
+
     for (const u of game.snap.units) {
       const mine = u.owner === game.localPlayer;
       if (!mine && !game.isVisible(u.x, u.y)) continue;
-      mark(u.x, u.y, 5, colorOf(u.owner));
-      mark(u.x, u.y, 3, mine ? [255, 255, 255] : [255, 90, 90]);
+      mark(u.x, u.y, 5, u.owner === NATIVE ? [90, 56, 24] : colorOf(u.owner));
+      mark(u.x, u.y, 3, mine ? [255, 255, 255] : u.owner === NATIVE ? [224, 200, 150] : [255, 90, 90]);
     }
 
     // O retângulo da tela continua retângulo: aqui e na câmera, um tile tem √2 de largura por √2/2 de altura.

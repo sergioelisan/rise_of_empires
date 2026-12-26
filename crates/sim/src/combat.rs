@@ -9,10 +9,25 @@ use crate::math::Vec2Fx;
 pub struct CombatEvent {
     pub tick: u64,
     pub owner: PlayerId,
+    /// Dono do alvo; ausente em saves antigos.
+    #[serde(default)]
+    pub victim: Option<PlayerId>,
     pub from: Vec2Fx,
     pub to: Vec2Fx,
     pub isRanged: bool,
     pub isSiege: bool,
+}
+
+/// O que uma unidade militar sem ordens faz com os inimigos por perto. Uma ordem direta vale em qualquer modo.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Stance {
+    /// Ataca o que entrar no seu raio e o persegue.
+    #[default]
+    Attack,
+    /// Ataca o que entrar no seu raio, sem se afastar muito, e volta para onde estava.
+    Defend,
+    /// Não sai do lugar: só ataca o que alcança dali.
+    Hold,
 }
 
 /// Matriz de counters clássica de RTS em porcentagem (100 = neutro).
@@ -26,7 +41,7 @@ pub fn counterMultiplierPct(attacker: UnitClass, defender: UnitClass) -> i32 {
         (Infantry, Cavalry) => 160,
         (Infantry, Archer) => 80,
         (Cavalry, Archer) => 160,
-        (Cavalry, Siege) | (Cavalry, Supply | Trade) => 175,
+        (Cavalry, Siege) | (Cavalry, Supply | Trade | Merchant) => 175,
         (Cavalry, Infantry) => 70,
         (Archer, Infantry) => 150,
         (Archer, Cavalry) => 75,

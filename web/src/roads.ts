@@ -1,10 +1,10 @@
-// Pintura das ruas das cidades no chão: uma máscara com a distância até a rua mais próxima, que o
+// Pintura das ruas das cidades e das estradas entre mercados no chão: uma máscara com a distância até a rua mais próxima, que o
 // material do terreno transforma em terra batida na Antiguidade e em calçamento de pedra depois dela.
 
 import * as THREE from "three";
 import { MARGIN, PADDED, type Range } from "./chunks";
-import { FOG, TERRAIN, type Game } from "./game";
-import { planStreets, type Land, type Point, type Street } from "./streets";
+import { FOG, type Game } from "./game";
+import type { Street, Tile } from "./types";
 
 /** Pontos da máscara por tile. */
 const PIXELS = 8;
@@ -63,8 +63,8 @@ vec3 roadPaint( vec3 ground, vec2 tiles ) {
 export const ROAD_FRAGMENT = "diffuseColor.rgb = roadPaint( diffuseColor.rgb, chunkTiles );";
 
 /** Curva pelos pontos médios do trajeto: arredonda as esquinas sem sair dos tiles dele. */
-function smoothPath(points: Point[]): Point[] {
-  const middle = (a: Point, b: Point): Point => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+function smoothPath(points: Tile[]): Tile[] {
+  const middle = (a: Tile, b: Tile): Tile => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
   const path = [points[0]];
   for (let i = 1; i < points.length - 1; i++) {
     const [a, b, c] = [middle(points[i - 1], points[i]), points[i], middle(points[i], points[i + 1])];
@@ -76,37 +76,29 @@ function smoothPath(points: Point[]): Point[] {
   return [...path, points[points.length - 1]];
 }
 
-/** As ruas do mundo atual de `game`. */
-export function createRoads(game: Game) {
-  const { map } = game;
-  const middle = (x: number, y: number) => game.groundAt(x + 0.5, y + 0.5);
-  const land: Land = {
-    width: map.width,
-    height: map.height,
-    // Os mesmos tiles por onde se anda; ladeiras e a beira da água custam mais.
-    cost(x, y) {
-      const kind = map.tiles[y * map.width + x];
-      if (kind !== TERRAIN.sand && kind !== TERRAIN.grass && kind !== TERRAIN.hill) return Infinity;
-      const slope = Math.hypot(middle(x + 1, y) - middle(x - 1, y), middle(x, y + 1) - middle(x, y - 1)) / 2;
-      return 1 + 2 * slope + (middle(x, y) < 0.1 ? 3 : 0);
-    },
-  };
+interface Segment { from: Tile; to: Tile; owner: number; paved: number }
 
+/** As ruas e estradas do mundo atual de `game`. */
+export function createRoads(game: Game) {
   let streets: Street[] = [];
   let tick = -1;
   let planKey = "";
   let overlayKey = "";
   let paintKey = "";
   /** Trechos retos de todas as ruas, e um número que muda com eles. */
-  let segments: { from: Point; to: Point; owner: number; paved: number }[] = [];
+  let segments: Segment[] = [];
+  /** O mesmo para as estradas, que crescem um tile por vez enquanto a carruagem anda. */
+  let roads: Segment[] = [];
+  let roadKey = "";
   let version = 0;
+  let roadVersion = 0;
 
   /** Ruas inimigas só aparecem no terreno que já exploramos, como as construções. */
   const known = (owner: number, x: number, y: number) =>
     owner === game.localPlayer || game.fogAt(game.tileAt(x, y)) !== FOG.unexplored;
 
   /** Pinta um trecho na máscara do pedaço do mapa que começa no tile `(left, top)`, margem inclusive. */
-  function paintSegment(data: Uint8Array, left: number, top: number, { from: [ax, ay], to: [bx, by], owner, paved }: typeof segments[number]): void {
+  function paintSegment(data: Uint8Array, left: number, top: number, { from: [ax, ay], to: [bx, by], owner, paved }: Segment): void {
     const [dx, dy] = [bx - ax, by - ay];
     const length = dx * dx + dy * dy || 1;
     const size = PADDED * PIXELS;
@@ -135,26 +127,38 @@ export function createRoads(game: Game) {
       tick = game.snap.tick;
       overlayKey = game.overlayKey;
       const { buildings, cities, players } = game.snap;
+      const ages = `${players.map((p) => p.age > 0)}`;
+      /** Trechos retos de um trajeto, já arredondado. */
+      const straighten = (owner: number, pieces: Tile[][]): Segment[] => {
+        const paved = (game.player(owner)?.age ?? 0) > 0 ? 255 : 0;
+        return pieces.flatMap((piece) => {
+          const path = smoothPath(piece);
+          return path.slice(1).map((to, i) => ({ from: path[i], to, owner, paved }));
+        });
+      };
+      // As inimigas aparecem aos poucos, com a exploração.
+      const met = game.roads.map((r) => r.owner === game.localPlayer ? 0
+        : r.pieces.reduce((sum, p) => sum + p.filter(([x, y]) => known(r.owner, x, y)).length, 0));
+      const newRoads = `${game.roadVersion}|${ages}|${met}`;
+      if (roadKey !== newRoads) {
+        roadKey = newRoads;
+        roadVersion++;
+        roads = game.roads.flatMap((r) => straighten(r.owner, r.pieces));
+      }
       const plan = [
         ...buildings.map((b) => `${b.id},${b.owner},${b.tile},${b.footprint},${b.complete}`),
         ...cities.map((c) => `${c.id},${c.owner},${c.building},${c.range}`),
       ].join(";");
       if (planKey !== plan) {
         planKey = plan;
-        streets = planStreets(land, buildings, cities);
+        streets = game.streets();
       }
       const seen = streets.map((s) => s.tiles.filter(([x, y]) => known(s.owner, x, y)).length);
-      const paint = `${plan}|${players.map((p) => p.age > 0)}|${seen}`;
+      const paint = `${plan}|${ages}|${seen}`;
       if (paintKey === paint) return;
       paintKey = paint;
       version++;
-      segments = streets.flatMap(({ owner, pieces }) => {
-        const paved = (game.player(owner)?.age ?? 0) > 0 ? 255 : 0;
-        return pieces.flatMap((piece) => {
-          const path = smoothPath(piece);
-          return path.slice(1).map((to, i) => ({ from: path[i], to, owner, paved }));
-        });
-      });
+      segments = streets.flatMap(({ owner, pieces }) => straighten(owner, pieces));
     },
     /** Máscara das ruas de um pedaço do mapa. */
     createMask({ x0, y0 }: Range) {
@@ -164,17 +168,25 @@ export function createRoads(game: Game) {
       mask.magFilter = mask.minFilter = THREE.LinearFilter;
       mask.needsUpdate = true;
       const [left, top] = [x0 - MARGIN, y0 - MARGIN];
-      const touches = ({ from, to }: typeof segments[number]) =>
+      const touches = ({ from, to }: Segment) =>
         [left, top].every((start, k) =>
           Math.max(from[k], to[k]) + REACH >= start && Math.min(from[k], to[k]) - REACH <= start + PADDED);
       let painted = 0;
+      let paintedRoads = 0;
+      let roadsHere = "";
       let empty = true;
       return {
         uniforms: { roadMask: { value: mask }, chunkOrigin: { value: new THREE.Vector2(x0, y0) } },
         update(): void {
-          if (painted === version) return;
-          painted = version;
-          const here = segments.filter(touches);
+          if (painted === version && paintedRoads === roadVersion) return;
+          const near = roads.filter(touches);
+          // Uma estrada que cresce longe daqui não obriga a pintar este pedaço de novo.
+          const look = near.map(({ from, to, owner, paved }) =>
+            `${from},${to},${paved}${owner === game.localPlayer ? "" : [from, to].map(([x, y]) => known(owner, x, y))}`).join(";");
+          const same = painted === version && look === roadsHere;
+          [painted, paintedRoads, roadsHere] = [version, roadVersion, look];
+          if (same) return;
+          const here = [...segments.filter(touches), ...near];
           if (empty && !here.length) return;
           empty = !here.length;
           data.fill(0);

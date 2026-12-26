@@ -39,13 +39,13 @@ export function createTouchBar(game: Game, ui: HTMLElement, input: ReturnType<ty
     tool("command", "Grupo", () => units() && !aiming(), () => game.toggleGroup()),
     tool("demolish", () => (units() ? "Eliminar" : "Demolir"),
       () => !aiming() && (units() || (building() && !game.building(game.selectedBuilding!)?.demolition)), () => game.deleteSelected()),
-    tool("cancel", "Cancelar", () => aiming() || units() || building(), click(() => {
+    tool("cancel", "Cancelar", () => aiming() || units() || building() || game.site !== undefined, click(() => {
       if (aiming()) {
         game.placing = null;
         game.commandMode = "default";
       } else {
         game.selectedUnits = [];
-        game.selectedBuilding = null;
+        game.selectedBuilding = game.selectedSite = null;
       }
     })),
     tool("confirm", "Construir", () => game.placing !== null, () => input.confirmPlacing(), () => false, "primary"),

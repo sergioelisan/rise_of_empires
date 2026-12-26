@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 
 use crate::command::{CityId, PlayerId};
 use crate::data::CitySize;
+use crate::sites::TRADING_POST;
 use crate::territory::City;
 use crate::world::{Building, SimWorld};
 
@@ -39,7 +40,7 @@ impl SimWorld {
         let kinds: BTreeSet<&str> = self
             .buildings
             .iter()
-            .filter(|b| b.cityId.is_none() && b.isActive() && self.belongsTo(b, city.owner, Some(city.id)))
+            .filter(|b| b.cityId.is_none() && b.kind != TRADING_POST && b.isActive() && self.belongsTo(b, city.owner, Some(city.id)))
             .map(|b| b.kind.as_str())
             .collect();
         kinds.len() as u32
@@ -269,7 +270,7 @@ mod tests {
     fn aiGrowsItsCapitalWithinTheLimits() {
         use crate::ai::AiDifficulty;
         use crate::mapgen::MapKind;
-        for kind in MapKind::ALL {
+        for kind in MapKind::RANDOM {
             let map = MapGrid::generate(kind, 128, 128, 7);
             let mut world = SimWorld::newMatchWithAi(map, GameData::loadDefault(), "roma", "grecia", AiDifficulty::Hard);
             let mut largest = 0;

@@ -67,6 +67,11 @@ pub struct Production {
     pub bonusPct: i32,
     /// Por minuto, sem depender de trabalhadores.
     pub passive: i32,
+    /// O que os recursos exclusivos e as cidades independentes dão: por minuto, já em `passive`; em %, já em
+    /// `bonusPct`; e em % acima do limite, já em `beyond`.
+    pub siteIncome: i32,
+    pub sitePct: i32,
+    pub siteBeyondPct: i32,
     /// Comércio de cada mercado; só na Riqueza.
     pub trade: Vec<MarketTrade>,
     /// Limite de coleta deste recurso: (`generalCap` + `extraCap`) mais `capTechPct`.
@@ -143,10 +148,11 @@ impl SimWorld {
     }
 
     /// Quanto do limite de coleta de um recurso `owner` pode ultrapassar, em %. É o único lugar que
-    /// permite isso: pesquisas e construções aumentam o próprio limite. Hoje só a vantagem da
-    /// civilização conta; o domínio de recursos únicos do mapa, quando existir, se soma aqui.
+    /// permite isso: pesquisas e construções aumentam o próprio limite. Só a vantagem da
+    /// civilização e o domínio de recursos exclusivos e cidades independentes (`sites.rs`) contam.
     pub fn beyondCapPct(&self, owner: PlayerId, kind: ResourceKind) -> i32 {
-        self.player(owner).and_then(|p| p.nation(&self.data)).map_or(0, |n| n.gatherBonusPct(kind))
+        let nation = self.player(owner).and_then(|p| p.nation(&self.data)).map_or(0, |n| n.gatherBonusPct(kind));
+        nation + self.player(owner).map_or(0, |p| p.boon.beyondCapPct(kind))
     }
 
     /// Conta de um recurso a partir de todas as fontes de `owner`.
@@ -192,7 +198,9 @@ impl SimWorld {
         let cap = (general + extra) * (100 + techPct) / 100;
         let beyond = cap * self.beyondCapPct(owner, kind) / 100;
         let bonusPct = player.gatherBonusPct(&self.data, kind);
-        let passive = if kind == ResourceKind::Knowledge { player.passiveKnowledgePerMin(&self.data) } else { 0 };
+        let wonders = if kind == ResourceKind::Knowledge { player.passiveKnowledgePerMin(&self.data) } else { 0 };
+        let siteIncome = player.boon.incomeOf(kind);
+        let passive = wonders + siteIncome;
         let trade = if kind == ResourceKind::Wealth { self.empireTrade(owner) } else { Vec::new() };
         let raw = sources.iter().map(|s| s.base + s.boost).sum::<i32>() + trade.iter().map(|t| t.income).sum::<i32>();
         let uncapped = raw * (100 + bonusPct) / 10_000 + passive;
@@ -202,6 +210,9 @@ impl SimWorld {
             principals,
             bonusPct,
             passive,
+            siteIncome,
+            sitePct: player.boon.gatherPct(kind),
+            siteBeyondPct: player.boon.beyondCapPct(kind),
             trade,
             cap,
             generalCap: general,

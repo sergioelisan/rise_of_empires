@@ -5,6 +5,7 @@ import * as THREE from "three";
 import type { Range } from "./chunks";
 import { TERRAIN, type Game, type GameMap } from "./game";
 import { tint, type Rgb } from "./lowpoly";
+import type { Climate } from "./types";
 import { hash01, mix, noise, smoothstep } from "./noise";
 
 /** Amostras do relevo por tile. */
@@ -77,10 +78,18 @@ const SNOW: Rgb = [0.74, 0.78, 0.85];
 const SLATE: Rgb = [0.075, 0.082, 0.098];
 const GRANITE: Rgb = [0.15, 0.148, 0.145];
 const MOSS: Rgb = [0.1, 0.15, 0.05];
+/** Rocha escura, rocha clara e o que cobre o sopé, e a altura em que começa a neve, em cada clima. */
+const LOOKS: Record<Climate, { dark: Rgb; light: Rgb; foot: Rgb; snow: number }> = {
+  Temperate: { dark: SLATE, light: GRANITE, foot: MOSS, snow: 2.3 },
+  Desert: { dark: [0.2, 0.09, 0.05], light: [0.42, 0.24, 0.13], foot: [0.5, 0.34, 0.17], snow: Infinity },
+  Snow: { dark: [0.1, 0.115, 0.14], light: [0.2, 0.21, 0.23], foot: [0.62, 0.67, 0.74], snow: 0.9 },
+  Tropical: { dark: [0.06, 0.075, 0.07], light: [0.13, 0.14, 0.12], foot: [0.05, 0.14, 0.03], snow: Infinity },
+};
 
 /** Malha das montanhas de um pedaço do mapa, com UV para receber também a camada de névoa e fronteiras. */
 export function mountainGeometry(game: Game, { x0, y0, x1, y1 }: Range, uv: (tiles: number) => number): THREE.BufferGeometry {
-  const { width, tiles, seed, relief } = game.map;
+  const { width, tiles, seed, relief, climate } = game.map;
+  const look = LOOKS[climate];
   const n = RELIEF_STEPS;
   const stride = width * n + 1;
   const positions: number[] = [];
@@ -106,10 +115,10 @@ export function mountainGeometry(game: Game, { x0, y0, x1, y1 }: Range, uv: (til
     const grain = hash01(id, 0, seed ^ 0x5b4);
     // Encostas íngremes mostram ardósia escura; as suaves, granito, musgo no sopé e neve no alto.
     const flat = smoothstep(0.45, 0.8, normal.y);
-    let color = mix(SLATE, GRANITE, 0.55 * flat + 0.45 * patch);
-    color = mix(color, MOSS, (1 - smoothstep(0.35, 1.1, rise + 0.5 * (patch - 0.5))) * (0.35 + 0.65 * flat));
-    const snowLine = 2.3 + 0.7 * (patch - 0.5);
-    color = mix(color, SNOW, smoothstep(snowLine, snowLine + 0.35, rise) * smoothstep(0.3, 0.5, normal.y));
+    let color = mix(look.dark, look.light, 0.55 * flat + 0.45 * patch);
+    color = mix(color, look.foot, (1 - smoothstep(0.35, 1.1, rise + 0.5 * (patch - 0.5))) * (0.35 + 0.65 * flat));
+    const snowLine = look.snow + 0.7 * (patch - 0.5);
+    if (snowLine < Infinity) color = mix(color, SNOW, smoothstep(snowLine, snowLine + 0.35, rise) * smoothstep(0.3, 0.5, normal.y));
     color = tint(color, 0.92 + 0.16 * grain);
     for (const { p } of [a, b, c]) {
       positions.push(p.x, p.y, p.z);

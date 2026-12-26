@@ -1,0 +1,100 @@
+// Lugares especiais do mapa. `resources` são os recursos exclusivos, explorados por um Mercador; `cities`, as
+// cidades independentes, que um Mercador escoltado toma. `boon` é o que cada um dá ao império que o controla:
+// `income` por minuto, `gather` e `beyondCap` em %, `troops` só para a classe indicada.
+(
+    resources: [
+        (
+            id: "wild_horses",
+            name: "Cavalos Selvagens",
+            description: "Manadas soltas na planície, prontas para a doma.",
+            habitat: [Grass],
+            boon: (income: [(Food, 10)], gather: [(Food, 5)], troops: [(class: Cavalry, hpPct: 15, speedPct: 15)]),
+        ),
+        (
+            id: "gold_mine",
+            name: "Mina de Ouro",
+            description: "Um veio rico, à flor da terra.",
+            habitat: [Mountain, Hill],
+            boon: (income: [(Wealth, 15)], gather: [(Wealth, 5)], beyondCap: [(Wealth, 15)]),
+        ),
+        (
+            id: "bison",
+            name: "Pasto de Bisões",
+            description: "Carne, couro e peles para um exército inteiro.",
+            habitat: [Grass],
+            boon: (income: [(Food, 20)], gather: [(Food, 5)], troops: [(class: Infantry, hpPct: 10)]),
+        ),
+        (
+            id: "strategic_minerals",
+            name: "Minerais Estratégicos",
+            description: "Cobre, estanho e carvão no mesmo lugar.",
+            habitat: [Mountain],
+            boon: (income: [(Metal, 15)], beyondCap: [(Metal, 15)], troops: [(class: Siege, attackPct: 10), (class: Infantry, armor: 1)]),
+        ),
+        (
+            id: "ruins",
+            name: "Ruínas Antigas",
+            description: "O que restou de um povo esquecido, e do que ele sabia.",
+            habitat: [Grass, Sand, Hill],
+            boon: (income: [(Knowledge, 10)], gather: [(Knowledge, 10)], techDiscountPct: 5),
+        ),
+        (
+            id: "noble_timber",
+            name: "Madeira Nobre",
+            description: "Árvores centenárias, retas e duras.",
+            habitat: [Forest],
+            boon: (income: [(Wood, 15)], beyondCap: [(Wood, 15)], buildSpeedPct: 10),
+        ),
+        (
+            id: "salt_flats",
+            name: "Salinas",
+            description: "O sal conserva a comida das tropas em marcha.",
+            habitat: [Sand, Water],
+            boon: (income: [(Food, 8), (Wealth, 8)], attritionReductionPct: 15),
+        ),
+    ],
+    cities: [
+        // Povos originários das Américas.
+        (
+            id: "cahokia", name: "Cahokia", people: "Mississipianos", native: true,
+            boon: (income: [(Food, 25)], troops: [(class: Infantry, hpPct: 10)]),
+        ),
+        (
+            id: "bacata", name: "Bacatá", people: "Muíscas", native: true,
+            boon: (income: [(Wealth, 25)], beyondCap: [(Wealth, 10)]),
+        ),
+        (
+            id: "teyuna", name: "Teyuna", people: "Taironas", native: true,
+            boon: (income: [(Metal, 20)], gather: [(Metal, 5)]),
+        ),
+        (
+            id: "camutins", name: "Camutins", people: "Marajoaras", native: true,
+            boon: (income: [(Food, 10), (Knowledge, 12)]),
+        ),
+        (
+            id: "acoma", name: "Acoma", people: "Povo Pueblo", native: true,
+            boon: (income: [(Wealth, 10)], buildSpeedPct: 15),
+        ),
+        (
+            id: "kuhikugu", name: "Kuhikugu", people: "Povos do Xingu", native: true,
+            boon: (income: [(Wood, 20)], troops: [(class: Archer, attackPct: 10)]),
+        ),
+        // Cidades do Velho Mundo.
+        (
+            id: "petra", name: "Petra", people: "Nabateus", native: false,
+            boon: (income: [(Wealth, 20)], attritionReductionPct: 10),
+        ),
+        (
+            id: "palmira", name: "Palmira", people: "Palmirenos", native: false,
+            boon: (income: [(Wealth, 15)], troops: [(class: Archer, attackPct: 10)]),
+        ),
+        (
+            id: "axum", name: "Axum", people: "Axumitas", native: false,
+            boon: (income: [(Food, 15), (Metal, 10)], troops: [(class: Infantry, attackPct: 5)]),
+        ),
+        (
+            id: "great_zimbabwe", name: "Grande Zimbábue", people: "Xonas", native: false,
+            boon: (income: [(Metal, 15), (Wealth, 10)]),
+        ),
+    ],
+)

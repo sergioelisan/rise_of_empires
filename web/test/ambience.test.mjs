@@ -3,7 +3,9 @@ import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
-const kinds = [...(await read("../../data/buildings.ron")).matchAll(/^ {8}id: "(\w+)"/gm)].map((m) => m[1]).sort();
+const kinds = [...(await read("../../data/buildings.ron")).matchAll(/^ {8}id: "(\w+)"/gm)].map((m) => m[1])
+  .filter((kind) => kind !== "trading_post") // Soa como o Mercado.
+  .sort();
 
 test("toda construção tem o seu som, e todo som tem origem e licença registradas", async () => {
   assert.ok(kinds.length > 20, "construções não encontradas");

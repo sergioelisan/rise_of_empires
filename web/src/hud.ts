@@ -1,14 +1,20 @@
 // Barras, gaveta de pesquisas e maravilhas, dicas e avisos da partida.
 
+import { boonLines } from "./boons";
 import { button, h, onPress, setText, tips } from "./dom";
 import { isMilitary, LIBRARY, type CommandMode, type Game } from "./game";
 import { iconUrl } from "./icons";
 import { hint, onTap, tippedElement, touchScreen } from "./touch";
-import type { Building, BuildingDef, City, Command, CommandAura, HudInfo, MarketTrade, Production, QueueItem, ResourceKey, Resources, TechDef, Unit, UnitClass, UnitDef } from "./types";
+import type { Building, BuildingDef, City, Command, CommandAura, HudInfo, MarketTrade, Production, QueueItem, ResourceKey, Resources, Site, TechDef, Unit, UnitClass, UnitDef } from "./types";
 
 const RESOURCES: [ResourceKey, string][] = [
   ["food", "Alimento"], ["wood", "Madeira"], ["metal", "Ferro"], ["wealth", "Riqueza"], ["knowledge", "Conhecimento"],
 ];
+const STANCES = {
+  Attack: ["Ataque", "Atacam qualquer inimigo, unidade ou construção, que entre no raio delas, e o perseguem."],
+  Defend: ["Defesa", "Atacam o que entrar no raio delas, sem se afastar muito, e voltam para a posição em que estavam."],
+  Hold: ["Parado", "Não saem do lugar: só atacam o que alcançam dali."],
+} as const;
 const FORMATIONS = { Box: "Quadrado", Line: "Linha", Wedge: "Cunha" } as const;
 const STRATEGIES = {
   Box: "Defesa para todos os lados: a infantaria fecha o quadrado, com o General, os atiradores, o cerco e os suprimentos protegidos no meio.",
@@ -109,11 +115,13 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
     ),
   );
   const rival = h("p.rival");
+  /** Com vários rivais, o brasão de cada um; o dos que já caíram fica riscado. */
+  const rivals = h("div.crests");
   const fogToggle = button("Névoa", click(() => (game.showFog = !game.showFog)), { hotkey: "F" });
   const gridToggle = button("Grade", click(() => game.toggleGrid()), { hotkey: "Q" });
   const soundToggle = button("Som", () => game.toggleMute(), { hotkey: "M" });
   const musicToggle = button("Música", () => game.toggleMusic(), { hotkey: "N" });
-  const atlas = h("section.atlas", {}, h("div.frame", {}, minimap), rival, h("div.buttons", {},
+  const atlas = h("section.atlas", {}, h("div.frame", {}, minimap), rival, rivals, h("div.buttons", {},
     button("Capital", click(() => game.focusCity(true)), { hotkey: "H" }),
     button("Inimigo", click(() => game.focusCity(false)), { hotkey: "E" }),
     fogToggle, gridToggle, soundToggle, musicToggle,
@@ -186,8 +194,8 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
   /** Fila da construção: unidades em treino ou, na Biblioteca, pesquisas. */
   const yieldText = (pct: number) =>
     `Rendimento ${pct}%${pct > 100 ? " (beneficiado na cidade)" : pct === 100 ? "" : pct > 70 ? " (fora das cidades)" : " (fora do império)"}`;
-  /** Rendimento dos mercadores conforme as carruagens em operação. */
-  const marketText = ({ active, efficiency }: MarketTrade) => `Rendimento ${efficiency}%, com ${plural(active, "rota", "rotas")}`;
+  /** Rendimento dos mercadores conforme os destinos que a carruagem já visitou. */
+  const marketText = ({ active, efficiency }: MarketTrade) => `Rendimento ${efficiency}%, com ${plural(active, "destino", "destinos")}`;
   /** O nome da cidade de um mercado e, sendo o Fórum, também o dele. */
   const marketName = (market: number, city: number | null) => {
     const kind = game.building(market)?.kind ?? "market";
@@ -242,8 +250,28 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
       const role = game.net.host ? "anfitrião" : "convidado";
       return `Multiplayer, ${role}, turno ${game.net.turn}${game.net.desync ? ". Dessincronizado!" : ""}`;
     }
-    const enemy = game.snap.players.find((p) => p.id !== game.localPlayer);
-    return enemy ? `Contra ${game.nation(enemy.nation)?.name}, IA ${(enemy.ai ?? "Passiva").toLowerCase()}` : "";
+    const names = game.rivals.map((p) => `${game.nation(p.nation)?.name}${p.defeatedBy != null && game.rivals.length > 1 ? " (derrotado)" : ""}`);
+    const ai = (game.rivals[0]?.ai ?? "Passiva").toLowerCase();
+    return names.length ? `Contra ${names.join(", ")}, IA ${ai}` : "";
+  }
+
+  let rivalsKey = "";
+  function updateRivals(): void {
+    const several = game.rivals.length > 1;
+    rivals.hidden = !several;
+    rival.hidden = several;
+    const key = JSON.stringify([game.worldId, game.rivals.map((p) => p.defeatedBy)]);
+    if (!several || key === rivalsKey) return;
+    rivalsKey = key;
+    rivals.replaceChildren(...game.rivals.map((p) => {
+      const nation = game.nation(p.nation);
+      const out = p.defeatedBy != null;
+      const title = `${nation?.name}, ${out ? `derrotado por ${game.playerNation(p.defeatedBy!)?.name}` : `IA ${(p.ai ?? "Passiva").toLowerCase()}`}`;
+      const element = h(out ? "button.crest.out" : "button.crest", { type: "button", title, ariaLabel: title, disabled: out }, nation?.name[0]);
+      element.style.background = `rgb(${nation?.primaryColorRgb.join(" ")})`;
+      onPress(element, click(() => game.focusEmpire(p.id)));
+      return element;
+    }));
   }
 
   function updateTop(): void {
@@ -257,6 +285,7 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
     setText(realm, `${plural(cities, "cidade", "cidades")}, ${plural(units, "unidade", "unidades")}, ` +
       plural(me.techs.length, "pesquisa", "pesquisas"));
     setText(rival, opponentText());
+    updateRivals();
     for (const { key, total, rate } of amounts) {
       const [made, limit] = [me.rates[key], me.caps[key]];
       rate.classList.toggle("full", limit > 0 && made === limit);
@@ -328,6 +357,18 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
       return row(kind, true, buildingName(kind, null),
         [x.pct && `+${x.pct}%`, x.cap && `limite +${x.cap}`].filter(Boolean).join(", "));
     });
+    const key = resource[0].toUpperCase() + resource.slice(1);
+    const seen = new Set<string>();
+    const places = game.snap.sites.filter((s) => s.holder === game.localPlayer).flatMap((s) => {
+      const boon = game.siteBoon(s);
+      const of = (list: [string, number][] = []) => list.filter(([r]) => r === key).reduce((sum, [, n]) => sum + n, 0);
+      // De dois recursos iguais, só a renda se soma.
+      const again = seen.has(s.def);
+      seen.add(s.def);
+      const [income, pct, beyond] = [of(boon?.income), again ? 0 : of(boon?.gather), again ? 0 : of(boon?.beyondCap)];
+      const value = [income && `+${income}/min`, pct && `+${pct}%`, beyond && `além do limite +${beyond}%`].filter(Boolean).join(", ");
+      return value ? [row(siteIcon(s), true, game.siteName(s), value)] : [];
+    });
     return [
       h("h3", {}, name, h("b", {}, `+${p.total}/min`)),
       ...(all.slots ? [
@@ -338,21 +379,45 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
       ...(markets.length ? [
         h("h4", {}, "Comércio entre mercados", h("b", {}, `+${perMinute(p.trade.reduce((sum, t) => sum + t.income, 0))}/min`)),
         ...markets,
-        h("p", {}, wagons ? "Rotas em operação, rendimento dos mercadores e renda das carruagens."
-          : "Sem carruagens em operação, os mercadores rendem 50%."),
+        h("p", {}, wagons ? "Destinos já visitados, rendimento dos mercadores e renda da carruagem."
+          : "Sem destinos visitados pela carruagem, os mercadores rendem 50%."),
       ] : []),
       ...(supporter && boosts.length ? [h("h4", {}, `Bônus: ${supporter.name}`), ...boosts] : []),
       ...(principals.length ? [h("h4", {}, "Construções principais"), ...principals] : []),
+      ...(places.length ? [h("h4", {}, "Recursos exclusivos e cidades independentes"), ...places] : []),
       h("footer", {},
         p.bonusPct > 0 && line("Bônus do império", `+${p.bonusPct}%`),
-        p.passive > 0 && line("Maravilhas", `+${p.passive}/min`),
+        p.passive > p.siteIncome && line("Maravilhas", `+${p.passive - p.siteIncome}/min`),
         line("Limite geral do império", `${p.generalCap}/min`),
         p.extraCap > 0 && line("Construções deste recurso", `+${p.extraCap}/min`),
         p.capTechPct > 0 && line("Técnicas deste recurso", `+${p.capTechPct}%`),
         line("Limite de coleta", `${p.cap}/min`),
-        p.beyond > 0 && line(`Vantagem: ${game.nation(game.me.nation)?.name}`, `até ${p.beyond}/min além`),
+        p.beyond > 0 && line(p.siteBeyondPct ? "Vantagens além do limite" : `Vantagem: ${game.nation(game.me.nation)?.name}`, `até ${p.beyond}/min além`),
         p.uncapped > p.total && h("strong", {}, `${p.uncapped - p.total}/min perdidos acima do limite`)),
     ];
+  }
+
+  const siteIcon = (site: Site) => (site.kind === "City" ? "free_city" : site.def);
+  /** O que o recurso exclusivo ou a cidade independente é, o que dá e como se consegue. */
+  function siteText(site: Site): [string, string] {
+    const holder = site.holder === null ? "" : site.holder === game.localPlayer ? "você" : game.playerNation(site.holder)?.name ?? "";
+    const mine = site.holder === game.localPlayer;
+    const people = game.data.sites.cities.find((c) => c.id === site.def)?.people;
+    const status = site.kind === "Resource"
+      ? mine ? "Explorado por você: proteja o entreposto." : holder ? `Explorado por ${holder}: destrua o entreposto para liberá-lo.`
+        : "Livre. Com um Mercador selecionado, clique com o botão direito em cima dele."
+      : mine ? `Sob seu controle. ${site.guarded ? "" : "Sem guarnição! "}Mantenha tropas aqui, ou um inimigo a toma.`
+        : holder ? `Controlada por ${holder}: vença a guarnição e ela é sua.`
+        : "Independente. Com um Mercador e tropas, clique com o botão direito em cima dela.";
+    return [game.siteName(site), `${people ? `Cidade dos ${people}. ` : ""}${status}`];
+  }
+  /** No lugar das ordens, o que o recurso exclusivo ou a cidade independente dá. */
+  function siteDetails(site: Site): HTMLElement[] {
+    const boon = game.siteBoon(site);
+    if (!boon) return [];
+    const about = game.data.sites.resources.find((r) => r.id === site.def)?.description;
+    return [h("section.orders.boon", {}, h("h3", {}, site.holder === game.localPlayer ? "Dá ao seu império" : "Dá ao império que controlar"),
+      h("ul", {}, ...boonLines(boon).map((line) => h("li", {}, line[0].toUpperCase() + line.slice(1)))), about && h("p", {}, about))];
   }
 
   /** Título e linhas do cartão de seleção. */
@@ -379,6 +444,7 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
     if (units.length) return unitsText(units);
     const b = game.selectedBuilding !== null && game.building(game.selectedBuilding);
     if (b) return buildingText(b);
+    if (game.site) return siteText(game.site);
     return ["", ""];
   }
 
@@ -398,6 +464,9 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
     const leaderName = leader?.name ? `de ${game.rulerName(leader)}` : `do ${game.nation(game.me.nation)?.generalTitle}`;
     const led = units.filter((x) => x.commanded).length;
     if (units.length === 1 && u.route) return [def?.name ?? u.kind, `${routeText(u.route)}${alert}`];
+    if (units.length === 1 && u.class === "Merchant") {
+      return [def?.name ?? u.kind, `${u.order}${alert}\nPara usá-lo, clique com o botão direito em um recurso exclusivo ou, com tropas, em uma cidade livre.`];
+    }
     const command = `${troops}/${auras.reduce((sum, a) => sum + a.troops, 0)}`;
     if (units.length > 1) {
       // Os tipos e as quantidades estão nos ícones, e os bônus de comando, na dica do ícone de quem comanda.
@@ -417,8 +486,8 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
         .sort((a, b) => Math.hypot(a.tile[0] - m.tile[0], a.tile[1] - m.tile[1]) - Math.hypot(b.tile[0] - m.tile[0], b.tile[1] - m.tile[1]))[0];
       return marketName(id, city?.id ?? null);
     };
-    if (target === null) return "Sem destino livre: espera outro mercado";
-    if (!trading) return `Fora da rota para ${name(target)}: não rende`;
+    if (target === null) return "Sem outro mercado para visitar";
+    if (!trading) return "Fora da rota: não rende";
     return `${returning ? "Voltando de" : "A caminho de"} ${name(target)}\n${active ? "Em operação: rende Riqueza" : `Primeira viagem: rende ao voltar a ${name(home)}`}`;
   }
 
@@ -429,6 +498,8 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
     if (b.disabled && b.complete && !b.demolition) {
       return [buildingName(b.kind, b.wonder), `Desativada: veio com uma cidade conquistada.${b.hp < b.maxHp ? "\nDanificada (use cidadãos para reformar)" : ""}`];
     }
+    const source = game.snap.sites.find((s) => s.post === b.id);
+    if (source && !b.demolition) return [`${buildingName(b.kind, null)}: ${game.siteName(source)}`, siteText(source)[1]];
     const status = b.demolition ? `Demolindo, ${queueProgress([b.demolition])}%. Clique no ícone para cancelar.`
       : !b.complete
       ? `Em construção ${Math.floor((b.progress * 100) / Math.max(1, b.required))}%`
@@ -479,8 +550,9 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
       .map((d) => {
         const name = unitName(d, me.age);
         const wagon = d.class === "Trade";
-        const quota = wagon ? hud.trade && { owned: hud.trade.owned, limit: hud.trade.destinations.length } : hud.unitLimits[d.id];
+        const quota = wagon ? hud.trade && { owned: hud.trade.owned, limit: Number(hud.trade.destinations.length > 0) } : hud.unitLimits[d.id];
         const aura = hud.command[d.id];
+        const merchant = d.class === "Merchant";
         return button(`${d.nationOnly ? "★ " : ""}${name}`, (e) => {
           // A simulação aceita só as que cabem na fila e nos recursos.
           for (let i = 0; i < (e.shiftKey || game.queueing ? 5 : 1); i++) {
@@ -495,8 +567,9 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
           tip: {
             title: `Treinar ${name}`,
             cost: costChips(d.cost),
-            body: wagon ? `Vida ${d.hp}. Não luta.\nVai e volta sozinha entre este mercado e outro seu, uma por destino. Rende Riqueza depois da primeira viagem completa, mais quanto maior a distância, e só enquanto existir.\nMercadores deste mercado: 50%; com 2 rotas em operação, 75%; com 3, 100%.\n` +
-              (quota?.limit ? quota.owned >= quota.limit ? "Todos os destinos já têm carruagem." : "Shift + clique: enfileira 5." : "Requer outro mercado no império.")
+            body: wagon ? `Vida ${d.hp}. Não luta.\nCada mercado tem uma. Ela visita os seus outros mercados sozinha, um de cada vez, sempre pelas ruas e estradas. Cada destino rende Riqueza depois da primeira ida e volta, mais quanto maior a distância, e só enquanto ela existir.\nMercadores deste mercado: 50%; com 2 destinos visitados, 75%; com 3, 100%.\n` +
+              (quota?.limit ? quota.owned >= quota.limit ? "Este mercado já tem a sua." : "" : "Requer outro mercado no império.")
+              : merchant ? `Vida ${d.hp}. Não luta.\nErgue um entreposto num recurso exclusivo do mapa: enquanto ele estiver de pé, seu império recebe a produção e a vantagem dele. Com tropas junto, toma uma cidade independente.\nNos dois casos ele se estabelece ali e sai de cena.\nLimite: ${d.maxPerTrainer} por Mercado, em campo e em treino.`
               : `Vida ${d.hp}   ${d.supplyRadius ? "" : `Ataque ${d.attack}   `}Armadura ${d.armor}\n${d.supplyRadius
               ? `Não luta. Em solo inimigo, livra do atrito as suas tropas a até ${d.supplyRadius} tiles. Mandada atacar, acompanha o grupo a distância.\n` : ""}${aura
               ? `Selecione-o com tropas para pôr até ${aura.troops} sob o comando dele. A até ${aura.radius} tiles: ${commandText(aura)}. Com ele na seleção, todos marcham em formação.\nLimite: ${d.maxPerTrainer} por Castelo.`
@@ -506,29 +579,31 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
       });
   }
 
-  /** Um por destino do mercado, com a situação da rota: clicar vai até a carruagem ou, sem ela, ao destino. */
+  /** Um por destino do mercado, com o que rende: clicar vai até a carruagem, se ela estiver a caminho dele, ou até o destino. */
   function routeButtons(hud: HudInfo): HTMLElement[] {
-    const STATES = { Free: "sem carruagem", Training: "em preparo", FirstTrip: "1ª viagem", Active: "", Stopped: "fora da rota" };
-    return (hud.trade?.destinations ?? []).map(({ market, city, wagon, state, income }) => {
+    const { wagon = null, destinations = [] } = hud.trade ?? {};
+    const NOTES = { Pending: "não visitado", FirstTrip: "1ª viagem", Active: "", Stopped: "fora da rota" };
+    return destinations.map(({ market, city, state, current, income }) => {
       const name = marketName(market, city);
       const gain = `+${perMinute(income)}/min`;
       return button(name, click(() => {
-        const [unit, b] = [wagon === null ? undefined : game.unit(wagon), game.building(market)];
+        const [unit, b] = [current && wagon !== null ? game.unit(wagon) : undefined, game.building(market)];
         if (unit) {
           game.selectedUnits = [unit.id];
           game.selectedBuilding = null;
           [game.camera.x, game.camera.z] = [unit.x, unit.y];
         } else if (b) [game.camera.x, game.camera.z] = [b.tile[0] + b.footprint / 2, b.tile[1] + b.footprint / 2];
       }), {
-        icon: iconUrl(wagon === null ? game.building(market)?.kind ?? "market" : "trade_wagon"),
-        active: state === "Active", note: STATES[state] || gain,
+        icon: iconUrl(current ? "trade_wagon" : game.building(market)?.kind ?? "market"),
+        active: state === "Active", note: NOTES[state] || gain,
         tip: {
-          title: `Rota: ${name}`,
+          title: `Destino: ${name}`,
           body: `${{
-            Free: "Nenhuma carruagem faz esta rota.", Training: "A carruagem desta rota está sendo preparada.",
-            FirstTrip: "Na primeira viagem: começa a render quando voltar.", Active: "Em operação.",
+            Pending: wagon === null ? "Este mercado não tem carruagem." : "A carruagem ainda não foi até lá.",
+            FirstTrip: "Na primeira viagem: começa a render quando ela voltar.",
+            Active: current ? "Já visitado. A carruagem está nesta viagem." : "Já visitado.",
             Stopped: "A carruagem saiu da rota e não rende. Selecione-a e use Retomar rota.",
-          }[state]}\n${state === "Active" ? "Rende" : "Renderá"} ${gain} de Riqueza, sem contar o bônus do império.\nClique para ir até ${wagon === null ? "o destino" : "a carruagem"}.`,
+          }[state]}\n${state === "Active" ? "Rende" : "Renderá"} ${gain} de Riqueza, sem contar o bônus do império.\nClique para ir até ${current ? "a carruagem" : "o destino"}.`,
         },
       });
     });
@@ -624,7 +699,7 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
     if (def.isCityCenter) {
       lines.push(`Cresce com os tipos diferentes de construção da cidade: ${game.citySizes.slice(1).map((s) => `${s.name} com ${s.minKinds}`).join(", ")}.`);
     }
-    if (def.isCityCenter) lines.push("Requisito: dentro das suas fronteiras e a pelo menos 10 tiles de outra cidade.");
+    if (def.isCityCenter) lines.push("Requisito: dentro das suas fronteiras e a pelo menos 10 tiles de outra cidade. A primeira em outra terra, do outro lado do mar, pode ficar em qualquer lugar perto da costa.");
     if (def.boosts) {
       const [resource, producers] = RESOURCE_NAMES[def.boosts];
       lines[1] = `As ${producers} da cidade rendem +${def.boostPct}%, e o limite de coleta de ${resource} sobe ${def.boostCap}/min.`;
@@ -747,6 +822,8 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
   function actionButtons(hud: HudInfo): HTMLElement[] {
     const b = game.selectedBuilding !== null && game.building(game.selectedBuilding);
     if (b && b.demolition) return [];
+    const source = b && game.snap.sites.find((s) => s.post === b.id);
+    if (source) return siteDetails(source);
     if (b) {
       if (b.disabled) return orders("reactivation.cards", "Construção desativada", reactivationButtons(b, hud));
       return [
@@ -758,10 +835,10 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
       ];
     }
     const units = selectedUnits();
-    if (!units.length) return [];
+    if (!units.length) return game.site ? siteDetails(game.site) : [];
     const troops = units.some(isMilitary);
     const citizens = units.some((u) => u.class === "Citizen");
-    const available = game.data.buildings.filter((d) => citizens && !d.isWonder && d.minAge <= game.me.age);
+    const available = game.data.buildings.filter((d) => citizens && !d.isWonder && !d.byMerchant && d.minAge <= game.me.age);
 
     const movement = [commandButton("Mover", "move", "move",
       "Marcha até o local clicado. O clique direito faz o mesmo. Com um General na seleção, o grupo vai em formação; sem ele, vai solto. As tropas andam juntas, na velocidade da mais lenta.")];
@@ -780,7 +857,7 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
         icon: iconUrl("trade_wagon"), active: units.every((u) => u.route?.trading),
         tip: {
           title: "Retomar rota",
-          body: "Volta a comerciar com o mercado de destino. Fora da rota, a carruagem não rende.\nPara trocar de destino, clique com o botão direito em outro mercado seu: ele pede uma nova viagem completa.",
+          body: "Volta a visitar os seus mercados. Fora da rota, a carruagem não rende, mas o que já visitou continua valendo na volta.\nPara escolher o próximo destino, clique com o botão direito em um mercado seu.",
         },
       }));
     }
@@ -804,13 +881,24 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
         active: game.formation === id,
         tip: { title: `Formação: ${label}`, body: `${STRATEGIES[id]}\nA tecla G alterna.` },
       })) : [];
+    const stances = units.some((u) => isMilitary(u) && u.class !== "Supply")
+      ? (Object.entries(STANCES) as [keyof typeof STANCES, readonly [string, string]][]).map(([id, [label, body]]) =>
+        button(label, () => game.setStance(id), {
+          icon: iconUrl(`stance_${id.toLowerCase()}`),
+          active: game.stances.includes(id),
+          tip: {
+            title: `Modo: ${label} (V)`,
+            body: `${body}\nVale para tropas sem ordens; uma ordem sua vem sempre antes. A tecla V alterna os modos.`,
+          },
+        })) : [];
     const works = citizens ? [commandButton("Reformar", "repair", "repair",
       "Envia os cidadãos selecionados para reparar uma construção aliada ou concluir uma obra.")] : [];
 
     // Tropas e cidadãos juntos têm ordens demais: num grupo só, sobra espaço para todas as construções.
-    const commands = troops && citizens ? orders("mixed", "Ordens", [...movement, ...combat, ...formations, ...works]) : [
+    const commands = troops && citizens ? orders("mixed", "Ordens", [...movement, ...combat, ...stances, ...formations, ...works]) : [
       ...orders("movement", "Movimento", movement),
       ...orders("combat", "Combate", combat),
+      ...orders("stance", "Modo", stances),
       ...orders("formation", "Formação", formations),
       ...orders("works", "Obras", works),
     ];
@@ -873,7 +961,7 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
     if (before?.worldId !== worldId) return;
     // Quem some com a vida cheia foi dispensado pelo jogador.
     const lost = [...before.units].filter(([id, hp]) => hp < 1 && !caravans!.units.has(id)).length;
-    if (lost) game.showToast(`${plural(lost, "carruagem de comércio destruída", "carruagens de comércio destruídas")}: a renda da rota acabou.`);
+    if (lost) game.showToast(`${plural(lost, "carruagem de comércio destruída", "carruagens de comércio destruídas")}: a renda dos destinos dela acabou.`);
   }
 
   let reign: { worldId: number; id?: number; name: string } | null = null;
@@ -890,6 +978,24 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
     const palace = snap.buildings.some((b) =>
       b.owner === localPlayer && b.complete && !b.disabled && data.buildings.some((d) => d.id === b.kind && d.isPalace));
     game.showToast(`${before.name} morreu. ${palace ? "A sucessão já começou no Palácio Imperial." : "Sem Palácio Imperial, ninguém assume."}`);
+  }
+
+  let held: { worldId: number; sites: Map<number, number | null> } | null = null;
+  /** Avisa quando um recurso exclusivo ou uma cidade independente passa a ser do jogador, ou deixa de ser. */
+  function announceSites(): void {
+    const { worldId, snap, localPlayer } = game;
+    const before = held;
+    held = { worldId, sites: new Map(snap.sites.map((s) => [s.id, s.holder])) };
+    if (before?.worldId !== worldId) return;
+    for (const site of snap.sites) {
+      const old = before.sites.get(site.id);
+      if (old === undefined || old === site.holder || (old !== localPlayer && site.holder !== localPlayer)) continue;
+      const [name, boon] = [game.siteName(site), game.siteBoon(site)];
+      if (site.holder === localPlayer) {
+        game.playSound("complete");
+        game.showToast(`Sob seu controle: ${name}. ${boon ? `${boonLines(boon).slice(0, 3).join(", ")}.` : ""}`);
+      } else game.showToast(site.holder === null ? `Você perdeu ${name}.` : `${game.playerNation(site.holder)?.name} tomou ${name} de você.`);
+    }
   }
 
   let sizes: { worldId: number; cities: Map<number, number> } | null = null;
@@ -933,12 +1039,13 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
     announceWagons();
     announceSeized();
     announceCitySizes();
+    announceSites();
     const { buildings, wonders, units, techs } = game.data;
     const affordable = [...buildings, ...wonders, ...units, ...techs]
       .map((d) => RESOURCES.map(([key]) => Number(game.me.resources[key] >= d.cost[key])).join("")).join("");
     const classes = new Set(selectedUnits().map((u) => u.class === "Citizen" ? "Citizen" : u.route ? `Trade ${u.route.trading}` : ""));
     const newActionKey = JSON.stringify([
-      game.worldId, game.selectedBuilding, game.rulerOf(game.localPlayer)?.id, game.building(game.selectedBuilding ?? -1)?.complete, game.building(game.selectedBuilding ?? -1)?.disabled, hud.reactivation, Boolean(game.building(game.selectedBuilding ?? -1)?.demolition), [...classes], game.me.age, game.formation, game.commandMode, game.exploring,
+      game.worldId, game.selectedBuilding, game.site?.id, game.site?.holder, game.rulerOf(game.localPlayer)?.id, game.building(game.selectedBuilding ?? -1)?.complete, game.building(game.selectedBuilding ?? -1)?.disabled, hud.reactivation, Boolean(game.building(game.selectedBuilding ?? -1)?.demolition), [...classes], game.me.age, game.formation, game.commandMode, game.exploring, game.stances,
       game.placing, hud.buildings, hud.unitLimits, hud.trade,  hud.command, selectedUnits().some((u) => game.isGeneral(u)), affordable,
       game.building(game.selectedBuilding ?? -1)?.autoRally, game.selectedBuilding !== null && AUTO_RALLIES.map(([kind]) => [freeJobs(kind), cityQuota(kind)]),
       game.researchBuilding && [hud.techs, hud.canAdvance, hud.ageCost, game.me.techs, game.snap.buildings.map((b) => b.research.map((r) => r.kind))],
@@ -964,9 +1071,11 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
   /** Ícones da seleção: o da unidade sozinha ou, num grupo, um por tipo, que filtra a seleção. */
   function updateSquad(): void {
     const units = game.placing || game.commandMode !== "default" ? [] : selectedUnits();
-    portrait.hidden = units.length !== 1;
+    const site = game.placing ? undefined : game.site;
+    portrait.hidden = units.length !== 1 && !site;
     squad.hidden = units.length < 2;
-    if (!portrait.hidden && portrait.src !== iconUrl(units[0].kind)) portrait.src = iconUrl(units[0].kind);
+    const face = site ? siteIcon(site) : units[0]?.kind;
+    if (!portrait.hidden && face && portrait.src !== iconUrl(face)) portrait.src = iconUrl(face);
     if (squad.hidden) return;
     const kinds = game.data.units
       .map((def) => ({ def, same: units.filter((u) => u.kind === def.id) }))
@@ -1095,31 +1204,51 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
     }));
   }
 
-  /** Tempo que falta para o aviso de vitória sumir; só corre com a partida em andamento. */
+  /** Tempo que falta para o aviso de fim de jogo sumir; só corre com a partida em andamento. */
   let notice = { worldId: -1, ms: 0, last: 0 };
+  /** Impérios que já tinham caído no último quadro. */
+  let fallen = new Set<number>();
+
+  /** Avisa quando um rival perde a última cidade e a guerra continua. */
+  function announceFallen(fresh: boolean): void {
+    const out = game.rivals.filter((p) => p.defeatedBy != null);
+    const news = out.filter((p) => !fallen.has(p.id));
+    fallen = new Set(out.map((p) => p.id));
+    if (fresh || !news.length || game.snap.winner !== null || game.fallen) return;
+    const left = game.rivals.length - out.length;
+    game.showToast(`Império derrotado: ${news.map((p) => game.nation(p.nation)?.name).join(", ")}. ` +
+      `Última cidade tomada por ${news.map((p) => game.playerNation(p.defeatedBy!)?.name).join(", ")}. ` +
+      `${left === 1 ? "Resta 1 rival" : `Restam ${left} rivais`}.`);
+  }
 
   function updateMessages(): void {
     const now = performance.now();
-    if (notice.worldId !== game.worldId) {
-      // Uma partida que já chega vencida (save ou hot reload) não repete o aviso.
-      notice = { worldId: game.worldId, ms: game.snap.winner === game.localPlayer ? 0 : VICTORY_NOTICE_MS, last: now };
+    const { snap, localPlayer, mode } = game;
+    const won = snap.winner === localPlayer;
+    const lost = !won && (snap.winner !== null || game.fallen);
+    /** O jogador caiu, e os outros ainda lutam: ele pode assistir, sem o aviso na frente. */
+    const watching = lost && snap.winner === null;
+    const fresh = notice.worldId !== game.worldId;
+    if (fresh) {
+      // Uma partida que já chega decidida (save ou hot reload) não repete o aviso.
+      notice = { worldId: game.worldId, ms: won || watching ? 0 : VICTORY_NOTICE_MS, last: now };
     }
+    announceFallen(fresh);
     // Com a janela escondida os quadros param; esse intervalo não conta como aviso lido.
     const elapsed = Math.min(250, now - notice.last);
     notice.last = now;
-    const winner = game.mode === "playing" || game.mode === "paused" ? game.snap.winner : null;
-    messages.hidden = winner === null;
-    if (winner === null) return;
-    if (winner === game.localPlayer && game.mode === "playing") notice.ms -= elapsed;
-    const name = game.playerNation(winner)?.name;
-    const won = winner === game.localPlayer;
-    setText(victory, won
-      ? `Vitória de ${name}! Todas as cidades inimigas foram conquistadas.`
-      : `Derrota! ${name} conquistou seu império.`);
-    finish.hidden = game.campaign?.battle == null || game.mode !== "playing";
+    messages.hidden = !(won || lost) || (mode !== "playing" && mode !== "paused");
+    if (messages.hidden) return;
+    if ((won || watching) && mode === "playing") notice.ms -= elapsed;
+    const conqueror = game.playerNation(game.me.defeatedBy ?? snap.winner!)?.name;
+    const champion = game.playerNation(snap.winner ?? -1)?.name;
+    setText(victory, won ? `Vitória de ${champion}! Todas as cidades inimigas foram conquistadas.`
+      : watching ? `Derrota! ${conqueror} conquistou seu império. Os outros seguem em guerra, e você pode assistir com o mapa aberto.`
+      : `Derrota! ${conqueror} conquistou seu império.${champion === conqueror ? "" : ` ${champion} venceu a guerra.`}`);
+    finish.hidden = game.campaign?.battle == null || mode !== "playing";
     setText(finish.querySelector<HTMLElement>(".text")!, won ? "Anexar a província e voltar ao mapa" : "Recuar para o mapa da campanha");
     // Na campanha o botão fica: é só por ele que se anexa a província.
-    victory.hidden = won && notice.ms <= 0;
+    victory.hidden = (won || watching) && notice.ms <= 0;
     messages.hidden = victory.hidden && finish.hidden;
   }
 

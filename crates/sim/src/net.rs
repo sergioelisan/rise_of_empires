@@ -5,7 +5,7 @@ use std::net::{TcpListener, TcpStream};
 use serde::{Deserialize, Serialize};
 
 use crate::command::{Command, PlayerId};
-use crate::mapgen::{MapKind, MapSize};
+use crate::mapgen::{MapKind, MapOptions, MapSize};
 
 /// Ticks executados por turno de lockstep (4 ticks a 20 Hz = 200 ms por turno).
 pub const LOCKSTEP_TICKS_PER_TURN: u32 = 4;
@@ -19,6 +19,8 @@ pub struct MatchHandshake {
     pub mapSeed: u64,
     pub mapKind: MapKind,
     pub mapSize: MapSize,
+    #[serde(default)]
+    pub mapOptions: MapOptions,
     /// Lado do mapa nas regras do anfitrião, preenchido por ele. Versões diferentes do jogo podem dar o
     /// mesmo nome a tamanhos diferentes.
     #[serde(default)]
@@ -291,6 +293,7 @@ mod tests {
             mapSeed: 77,
             mapKind: MapKind::Plains,
             mapSize: MapSize::Small,
+            mapOptions: MapOptions::default(),
             mapTiles: 0,
             hostNation: "roma".into(),
             clientNation: "grecia".into(),

@@ -136,7 +136,7 @@ export function createAudio(game: Game) {
       buildings: snap.buildings.filter((b) => b.owner === localPlayer && b.complete).length,
       cities: snap.cities.filter((c) => c.owner === localPlayer).length,
       combat: Math.max(0, ...snap.combat.map((e) => e.tick)),
-      won: snap.winner !== null,
+      won: snap.winner === localPlayer,
     };
   }
 

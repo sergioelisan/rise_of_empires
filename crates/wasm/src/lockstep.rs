@@ -149,6 +149,7 @@ mod tests {
             mapSeed: 77,
             mapKind: MapKind::Plains,
             mapSize: MapSize::Small,
+            mapOptions: Default::default(),
             mapTiles: 0,
             hostNation: "roma".into(),
             clientNation: "grecia".into(),

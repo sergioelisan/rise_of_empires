@@ -48,8 +48,10 @@ export function createMood() {
   let front: { at: number; x: number; y: number }[] = [];
   let losses: { at: number; mine: boolean; power: number }[] = [];
   /** Tropas que o jogador via no último instante, para saber quem morreu diante dele. */
-  let troops = new Map<number, { mine: boolean; power: number; x: number; y: number }>();
+  let troops = new Map<number, { owner: number; mine: boolean; power: number; x: number; y: number }>();
   let cities = new Map<number, number>();
+  /** Impérios com quem o jogador trocou golpes, e quando: uma luta só entre os outros não é batalha dele. */
+  const foes = new Map<number, number>();
 
   const near = (x: number, y: number) => front.some((p) => Math.hypot(p.x - x, p.y - y) <= RADIUS);
 
@@ -64,15 +66,15 @@ export function createMood() {
       else theirs += power;
     };
     for (const u of snap.units) {
-      if (!near(u.x, u.y) || (u.owner !== me && !visible(u.x, u.y))) continue;
+      if (!near(u.x, u.y) || (u.owner !== me && !(foes.has(u.owner) && visible(u.x, u.y)))) continue;
       faced ||= u.owner !== me;
-      if (u.class === "Citizen") continue;
+      if (u.class === "Citizen" || u.class === "Merchant") continue;
       add(u.owner, strength(u.hp, u.attack));
     }
     for (const b of snap.buildings) {
       const attack = buildingAttack(b.kind);
       const [x, y] = [b.tile[0] + b.footprint / 2, b.tile[1] + b.footprint / 2];
-      if (!near(x, y) || (b.owner !== me && !visible(x, y))) continue;
+      if (!near(x, y) || (b.owner !== me && !(foes.has(b.owner) && visible(x, y)))) continue;
       faced ||= b.owner !== me;
       if (attack && b.complete && !b.disabled) add(b.owner, strength(b.hp, attack));
     }
@@ -90,12 +92,12 @@ export function createMood() {
   function countLosses({ snap, me, visible }: Sight, now: number): void {
     const alive = new Set(snap.units.map((u) => u.id));
     for (const [id, t] of troops) {
-      if (!alive.has(id) && near(t.x, t.y)) losses.push({ at: now, mine: t.mine, power: t.power });
+      if (!alive.has(id) && near(t.x, t.y) && (t.mine || foes.has(t.owner))) losses.push({ at: now, mine: t.mine, power: t.power });
     }
     troops = new Map();
     for (const u of snap.units) {
-      if (u.class === "Citizen" || (u.owner !== me && !visible(u.x, u.y))) continue;
-      troops.set(u.id, { mine: u.owner === me, power: strength(u.maxHp, u.attack), x: u.x, y: u.y });
+      if (u.class === "Citizen" || u.class === "Merchant" || (u.owner !== me && !visible(u.x, u.y))) continue;
+      troops.set(u.id, { owner: u.owner, mine: u.owner === me, power: strength(u.maxHp, u.attack), x: u.x, y: u.y });
     }
     for (const c of snap.cities) {
       const before = cities.get(c.id);
@@ -107,10 +109,12 @@ export function createMood() {
 
   /** Registra os golpes novos à vista e diz se houve algum que conta como batalha. */
   function newHits({ snap, me, visible }: Sight, now: number): boolean {
-    const hits = snap.combat.filter((e) => e.tick > hitTick && (visible(...e.from) || visible(...e.to)));
+    const hits = snap.combat.filter((e) => e.tick > hitTick && (e.owner === me || e.victim === me) &&
+      (visible(...e.from) || visible(...e.to)));
     hitTick = Math.max(hitTick, ...snap.combat.map((e) => e.tick));
     if (!hits.length) return false;
-    for (const { to: [x, y] } of hits) {
+    for (const { owner, victim, to: [x, y] } of hits) {
+      foes.set(owner === me ? victim ?? owner : owner, now);
       const point = front.find((p) => Math.hypot(p.x - x, p.y - y) < 3);
       if (point) point.at = now;
       else front.push({ at: now, x, y });
@@ -119,7 +123,7 @@ export function createMood() {
     const besieged = hits.some(({ to: [x, y] }) => snap.buildings.some(({ owner, tile, footprint: f }) =>
       owner === me && x >= tile[0] && x <= tile[0] + f && y >= tile[1] && y <= tile[1] + f));
     return besieged || snap.units.filter((u) =>
-      u.class !== "Citizen" && near(u.x, u.y) && (u.owner === me || visible(u.x, u.y))).length >= MIN_TROOPS;
+      u.class !== "Citizen" && u.class !== "Merchant" && near(u.x, u.y) && (u.owner === me || (foes.has(u.owner) && visible(u.x, u.y)))).length >= MIN_TROOPS;
   }
 
   function judge(): Mood {
@@ -146,8 +150,13 @@ export function createMood() {
         set(snap.winner === me ? "winning" : "losing", now);
         return mood;
       }
+      if (snap.players.find((p) => p.id === me)?.defeatedBy != null) {
+        set("losing", now);
+        return mood;
+      }
       front = front.filter((p) => now - p.at < FRONT_SECONDS);
       losses = losses.filter((l) => now - l.at < LOSSES_SECONDS);
+      for (const [id, at] of foes) if (now - at >= LOSSES_SECONDS) foes.delete(id);
       const fighting = newHits(sight, now);
       countLosses(sight, now);
       if (fighting) {

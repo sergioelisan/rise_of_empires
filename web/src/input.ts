@@ -75,6 +75,7 @@ export function bindHotkeys(game: Game, signal: AbortSignal): void {
         else if (e.code === "KeyQ") game.toggleGrid();
         else if (e.code === "Delete") game.deleteSelected();
         else if (e.code === "KeyX") game.toggleExplore();
+        else if (e.code === "KeyV") game.setStance();
         else if (e.code === "KeyC") game.selectCommand();
         else if (e.code === "KeyG") {
           const order = ["Box", "Line", "Wedge"] as const;
@@ -106,9 +107,9 @@ function onEscape(game: Game): void {
     game.placing = null;
     game.commandMode = "default";
     return;
-  } else if (game.selectedUnits.length || game.selectedBuilding !== null) {
+  } else if (game.selectedUnits.length || game.selectedBuilding !== null || game.site) {
     game.selectedUnits = [];
-    game.selectedBuilding = null;
+    game.selectedBuilding = game.selectedSite = null;
     return;
   } else game.setMode("paused");
   game.playSound("click");
@@ -444,8 +445,10 @@ export function createInput(
       game.selectedBuilding = b.id;
       game.playBuilding(b);
     } else if (!add) {
+      const ground = groundAt(point);
       game.selectedUnits = [];
       game.selectedBuilding = null;
+      game.selectedSite = game.siteAt(game.tileAt(ground.x, ground.z))?.id ?? null;
     }
   }
 
@@ -481,7 +484,15 @@ export function createInput(
       }
     }
     game.playSound("order");
-    if (!game.trading && attackAt(ground, point, queued)) return;
+    const civil = game.trading || game.merchants;
+    // Um inimigo bem embaixo do cursor vem antes da cidade em que ele está.
+    const foe = civil ? undefined : nearestUnit(ground, point, 0.7, visibleEnemy);
+    const site = foe ? undefined : game.siteAt(tile);
+    if (site && game.settle(site, queued)) {
+      mark(site.tile[0] + 0.5, site.tile[1] + 0.5, site.guarded && site.holder !== game.localPlayer);
+      return;
+    }
+    if (!civil && attackAt(ground, point, queued)) return;
 
     if (hasCitizen()) {
       const b = game.buildingAt(tile);
@@ -578,7 +589,7 @@ export function createInput(
       return unit ? selectUnits([unit], false) : selectAt(point, false);
     }
     // No meio de uma luta, o toque é no inimigo.
-    if (!game.trading && nearestUnit(ground, point, 1.3, visibleEnemy)) return contextOrder(point, queued);
+    if (!game.trading && !game.merchants && nearestUnit(ground, point, 1.3, visibleEnemy)) return contextOrder(point, queued);
     const near = unitNear(point, 22);
     if (near) {
       if (!game.selectedUnits.includes(near.id)) return selectUnits([near], queued);

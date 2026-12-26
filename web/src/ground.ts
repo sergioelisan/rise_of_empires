@@ -3,6 +3,7 @@
 
 import * as THREE from "three";
 import { CHUNK } from "./chunks";
+import { CLIMATE_CODE } from "./climate";
 import type { GameMap } from "./game";
 
 const GROUND_PIXELS = 16;
@@ -29,6 +30,7 @@ uniform usampler2D tiles;
 uniform ivec2 mapSize;
 uniform ivec2 origin;
 uniform uint seed;
+uniform int climate;
 
 uint hash( ivec2 p, uint salt ) {
   uint h = uint( p.x ) * 0x9e3779b1u ^ uint( p.y ) * 0x85ebca77u ^ salt * 0xc2b2ae3du;
@@ -92,7 +94,29 @@ void main() {
     vec3 rock = vec3( 0.37, 0.39, 0.38 ) + vec3( 0.07, 0.06, 0.06 ) * clumps;
     vec3 sand = mix( vec3( 0.56, 0.5, 0.35 ), vec3( 0.76, 0.69, 0.49 ), smoothstep( 0.0, 0.09, h ) );
     vec3 lowland = mix( mix( grass, forestFloor, woods * 0.82 ), hillGrass, smoothstep( 1.05, 1.85, h ) );
-    vec3 land = mix( sand, lowland, smoothstep( 0.08, 0.28, h ) );
+    float shore = smoothstep( 0.08, 0.28, h );
+    if ( climate == ${CLIMATE_CODE.Desert} ) {
+      // Dunas claras em faixas, e um pouco de verde em volta da água.
+      float dunes = noise( vec2( p.x + p.y * 0.6, p.y * 2.6 - p.x ) / 5.0, seed ^ 61u );
+      vec3 dune = mix( vec3( 0.72, 0.58, 0.36 ), vec3( 0.86, 0.73, 0.49 ), 0.6 * dunes + 0.4 * dryness );
+      vec3 oasis = vec3( 0.5, 0.5, 0.25 ) + vec3( 0.06, 0.05, 0.02 ) * clumps;
+      lowland = mix( mix( dune, oasis, woods * 0.75 ), vec3( 0.68, 0.5, 0.32 ) + 0.08 * dryness, smoothstep( 1.05, 1.85, h ) );
+      sand = mix( vec3( 0.5, 0.46, 0.28 ), vec3( 0.62, 0.58, 0.33 ), smoothstep( 0.0, 0.09, h ) );
+      rock = vec3( 0.52, 0.38, 0.28 ) + vec3( 0.09, 0.07, 0.05 ) * clumps;
+    } else if ( climate == ${CLIMATE_CODE.Snow} ) {
+      // Neve, com sombras azuladas onde o vento a acumula, e gelo na beira dos lagos.
+      vec3 snow = mix( vec3( 0.74, 0.82, 0.92 ), vec3( 0.88, 0.93, 0.98 ), 0.5 * dryness + 0.5 * clumps );
+      lowland = mix( mix( snow, vec3( 0.7, 0.75, 0.8 ), woods * 0.6 ), vec3( 0.84, 0.87, 0.91 ), smoothstep( 1.05, 1.85, h ) );
+      // Terra à mostra aqui e ali.
+      lowland = mix( lowland, vec3( 0.52, 0.5, 0.46 ), 0.55 * smoothstep( 0.72, 0.86, patches ) * smoothstep( 0.35, 0.7, clumps ) );
+      sand = mix( vec3( 0.66, 0.76, 0.82 ), vec3( 0.8, 0.86, 0.9 ), smoothstep( 0.0, 0.09, h ) );
+      rock = vec3( 0.5, 0.53, 0.58 ) + vec3( 0.14 ) * clumps;
+    } else if ( climate == ${CLIMATE_CODE.Tropical} ) {
+      vec3 lush = vec3( 0.19 + 0.09 * dryness, 0.42 + 0.05 * dryness, 0.13 );
+      lowland = mix( mix( lush, vec3( 0.1 + 0.04 * clumps, 0.22 + 0.05 * patches, 0.08 ), woods * 0.9 ), vec3( 0.25 + 0.08 * dryness, 0.4, 0.15 ), smoothstep( 1.05, 1.85, h ) );
+      sand = mix( vec3( 0.42, 0.36, 0.22 ), vec3( 0.58, 0.51, 0.32 ), smoothstep( 0.0, 0.09, h ) );
+    }
+    vec3 land = mix( sand, lowland, shore );
     // Cascalho no sopé das montanhas e nos barrancos; a montanha em si tem malha própria.
     float foot = smoothstep( 0.1, 0.7, scree + 0.35 * ( clumps - 0.5 ) );
     color = mix( land, rock, max( foot * 0.85, smoothstep( 0.52, 0.95, slope ) * 0.9 ) );
@@ -115,6 +139,13 @@ void main() {
   float rippleB = noise( p * vec2( 2.4, 2.1 ), salt ^ 71u );
   float wave = 0.86 + 0.18 * rippleA + 0.1 * rippleB;
   vec3 base = mix( vec3( 0.11, 0.44, 0.52 ), vec3( 0.04, 0.17, 0.36 ), smoothstep( 0.0, 0.75, depth ) ) * wave;
+  if ( climate == ${CLIMATE_CODE.Snow} ) {
+    // Placas de gelo boiando.
+    float floes = smoothstep( 0.56, 0.66, 0.65 * noise( p / 1.7, salt ^ 5u ) + 0.35 * rippleB );
+    base = mix( mix( base, vec3( 0.32, 0.52, 0.6 ), 0.55 ), vec3( 0.82, 0.89, 0.93 ), floes * 0.8 );
+  } else if ( climate == ${CLIMATE_CODE.Tropical} ) {
+    base = mix( base, vec3( 0.17, 0.42, 0.34 ), 0.6 );
+  }
   float foam = ( 1.0 - smoothstep( 0.0, 0.12, depth ) ) * ( 0.45 + 0.55 * rippleB );
   gl_FragColor = encoded( mix( base, vec3( 0.84, 0.92, 0.95 ), foam * 0.65 ), mix( 0.45, 0.9, smoothstep( -0.02, 0.55, depth ) ) );
 }`;
@@ -128,7 +159,7 @@ export function createGroundPainter(renderer: THREE.WebGLRenderer, map: GameMap)
   tiles.unpackAlignment = 1;
   heights.needsUpdate = tiles.needsUpdate = true;
   const uniforms = {
-    heights: { value: heights }, tiles: { value: tiles }, seed: { value: map.seed >>> 0 },
+    heights: { value: heights }, tiles: { value: tiles }, seed: { value: map.seed >>> 0 }, climate: { value: CLIMATE_CODE[map.climate] },
     mapSize: { value: new THREE.Vector2(map.width, map.height) }, origin: { value: new THREE.Vector2() },
   };
   const material = (fragmentShader: string) => new THREE.ShaderMaterial({

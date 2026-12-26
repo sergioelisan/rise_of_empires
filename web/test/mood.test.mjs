@@ -23,12 +23,15 @@ function field(mine, theirs) {
         visible: (x) => !(state.hidden && x >= 21),
         buildingAttack: () => 0,
         snap: {
-          tick: state.tick, winner: state.winner, cities: [], buildings: state.buildings,
+          tick: state.tick, winner: state.winner, cities: [],
+          players: [{ id: 0, defeatedBy: state.defeatedBy ?? null }, { id: 1, defeatedBy: null }, { id: 2, defeatedBy: null }],
+          buildings: state.buildings,
           units: [
             ...Array.from({ length: state.mine }, (_, n) => soldier(0, n)),
             ...Array.from({ length: state.theirs }, (_, n) => soldier(1, n)),
+            ...Array.from({ length: state.others ?? 0 }, (_, n) => soldier(2, n)),
           ],
-          combat: hit ? [{ tick: state.tick, from: [21, 20], to: [20, 20], ranged: false, siege: false }] : [],
+          combat: hit ? [{ tick: state.tick, owner: 1, victim: state.victim ?? 0, from: [21, 20], to: [20, 20], ranged: false, siege: false }] : [],
         },
       });
       if (seen.at(-1) !== now) seen.push(now);
@@ -99,4 +102,25 @@ test("o fim da partida escolhe entre vitória e derrota", () => {
     f.winner = winner;
     assert.deepEqual(f.run(5), [mood]);
   }
+});
+
+test("uma luta entre dois rivais, mesmo à vista, não é batalha do jogador", () => {
+  const f = field(5, 20);
+  f.others = 20;
+  f.victim = 2;
+  f.fighting = true;
+  assert.deepEqual(f.run(30), ["peace"]);
+});
+
+test("numa batalha, só pesa o rival que troca golpes com o jogador", () => {
+  const f = field(10, 9);
+  f.others = 40;
+  f.fighting = true;
+  assert.deepEqual(f.run(30), ["peace", "battle"]);
+});
+
+test("quem perde a última cidade ouve a derrota, mesmo com a guerra dos outros em curso", () => {
+  const f = field(0, 5);
+  f.defeatedBy = 1;
+  assert.deepEqual(f.run(5), ["losing"]);
 });

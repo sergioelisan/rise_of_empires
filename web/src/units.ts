@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { buildUnitMesh } from "./army";
-import { type Game } from "./game";
-import { lowPolyMaterial } from "./lowpoly";
+import { NATIVE, type Game } from "./game";
+import { LowPoly, lowPolyMaterial, tint, v3, type Rgb } from "./lowpoly";
 import { disposeTree, playerColors } from "./terrain";
 import type { Unit } from "./types";
 
@@ -17,15 +17,47 @@ interface View {
   log: THREE.Mesh;
   barBack: THREE.Mesh;
   bar: THREE.Mesh;
+  /** Criado na primeira travessia. */
+  boat?: THREE.Mesh;
 }
 interface Effect { mesh: THREE.Mesh; age: number; duration: number; move(mesh: THREE.Mesh, t: number, dt: number): void }
 
 /** Altura desenhada da unidade e altura do chão (ou da água) sob ela. */
 export function unitHeights(game: Game, unit: Unit, x: number, z: number): [number, number] {
   const terrain = game.heightAt(x, z);
-  if (unit.domain === "Land") return [terrain, terrain];
+  if (unit.domain === "Land" && !unit.afloat) return [terrain, terrain];
   const ground = Math.max(terrain, 0.02);
+  // De pé no fundo do barco.
+  if (unit.afloat) return [ground + 0.12, ground];
   return [unit.domain === "Air" ? ground + 3.4 : ground, ground];
+}
+
+/** Barco que leva uma tropa pelo mar, virado para +X, com a vela na cor do império. */
+function boatShape(primary: Rgb): THREE.BufferGeometry {
+  const boat = new LowPoly();
+  const wood: Rgb = [0.3, 0.19, 0.1];
+  // Casco: popa, meio e proa, cada seção com a quilha e as duas bordas.
+  const sections = [[-0.62, 0.2, 0.24], [-0.3, 0.32, 0.16], [0.3, 0.32, 0.16], [0.82, 0.02, 0.32]]
+    .map(([x, half, top]) => ({ keel: v3(x * 0.86, -0.12, 0), left: v3(x, top, -half), right: v3(x, top, half) }));
+  for (let i = 0; i + 1 < sections.length; i++) {
+    const [a, b] = [sections[i], sections[i + 1]];
+    boat.quad(a.right, a.keel, b.keel, b.right, wood);
+    boat.quad(a.left, b.left, b.keel, a.keel, tint(wood, 0.85));
+    // Por dentro.
+    boat.quad(a.right, b.right, b.keel, a.keel, tint(wood, 0.6));
+    boat.quad(a.left, a.keel, b.keel, b.left, tint(wood, 0.65));
+  }
+  const stern = sections[0];
+  boat.tri(stern.left, stern.keel, stern.right, tint(wood, 0.8));
+  boat.tri(stern.left, stern.right, stern.keel, tint(wood, 0.6));
+  boat.addTaperedPrism(v3(-0.38, 0, 0), 0.035, 0.022, 1.25, 5, 0, tint(wood, 1.2));
+  const [low, high] = [[v3(-0.36, 0.5, -0.36), v3(-0.36, 0.5, 0.36)], [v3(-0.36, 1.16, -0.3), v3(-0.36, 1.16, 0.3)]];
+  const belly = [v3(-0.2, 0.8, -0.34), v3(-0.2, 0.8, 0.34)];
+  for (const [[a, b], [c, d]] of [[low, belly], [belly, high]]) {
+    boat.quad(a, c, d, b, primary);
+    boat.quad(a, b, d, c, tint(primary, 0.75));
+  }
+  return boat.build();
 }
 
 /** Montarias com torre no lombo: a barra de vida sobe para não cortar quem vai em cima. */
@@ -40,7 +72,7 @@ function pose(unit: Unit, time: number) {
   const strike = (speed: number, power: number) => Math.max(0, wave(speed)) ** power;
   const moving = unit.x !== unit.px || unit.y !== unit.py;
   const p = { lift: 0, yaw: 0, tilt: 0, sway: 0 };
-  if (unit.domain === "Naval") {
+  if (unit.domain === "Naval" || unit.afloat) {
     p.lift = wave(2.4) * 0.05;
     p.sway = Math.cos(time * 1.8 + phase) * 0.06;
     p.tilt = moving ? -0.05 : 0;
@@ -143,12 +175,19 @@ export function createUnits(game: Game, scene: THREE.Scene) {
     let geometry = meshes.get(key);
     if (!geometry) {
       const [primary, accent] = playerColors(game, unit.owner);
-      const nation = game.player(unit.owner)?.nation ?? "";
+      const nation = unit.owner === NATIVE ? game.guardNation(unit) : game.player(unit.owner)?.nation ?? "";
       geometry = buildUnitMesh({
         unitClass: unit.class, kind: unit.kind, nation, tier: unit.tier, primary, accent, study: studyOf(unit),
       });
       meshes.set(key, geometry);
     }
+    return geometry;
+  }
+
+  function boatFor(owner: number): THREE.BufferGeometry {
+    const key = `boat:${owner}`;
+    let geometry = meshes.get(key);
+    if (!geometry) meshes.set(key, (geometry = boatShape(playerColors(game, owner)[0])));
     return geometry;
   }
 
@@ -162,7 +201,7 @@ export function createUnits(game: Game, scene: THREE.Scene) {
       lastEventTick = lastParticleTick = game.snap.tick;
     }
     for (const unit of game.snap.units) {
-      const meshKey = `${unit.kind}:${unit.owner}:${unit.tier}:${studyOf(unit) ?? ""}`;
+      const meshKey = `${unit.kind}:${unit.owner}:${unit.tier}:${studyOf(unit) ?? ""}${unit.owner === NATIVE ? game.guardNation(unit) : ""}`;
       let view = views.get(unit.id);
       if (!view) {
         const mesh = (shape: THREE.BufferGeometry, look: THREE.Material) => {
@@ -195,7 +234,7 @@ export function createUnits(game: Game, scene: THREE.Scene) {
 
   function remove(id: number): void {
     const { meshKey: _, ...parts } = views.get(id)!;
-    for (const mesh of Object.values(parts)) mesh.removeFromParent();
+    for (const mesh of Object.values(parts)) mesh?.removeFromParent();
     views.delete(id);
   }
 
@@ -218,12 +257,24 @@ export function createUnits(game: Game, scene: THREE.Scene) {
       view.body.position.set(x, y + p.lift, z);
       view.body.rotation.set(p.sway, yaw + p.yaw, -p.tilt);
 
+      if (unit.afloat && !view.boat) {
+        view.boat = new THREE.Mesh(boatFor(unit.owner), material);
+        view.boat.castShadow = view.boat.receiveShadow = true;
+        view.boat.rotation.order = "YZX";
+        root.add(view.boat);
+      }
+      if (view.boat) {
+        view.boat.visible = visible && unit.afloat;
+        view.boat.position.set(x, ground + p.lift + 0.05, z);
+        view.boat.rotation.set(p.sway, yaw, -p.tilt);
+      }
+
       // Em dourado, as tropas do General selecionado.
       const led = !isSelected && unit.commander !== null && selected.has(unit.commander);
       view.ring.visible = visible && (isSelected || led);
       view.ring.material = led ? troopMaterial : selectMaterial;
       view.ring.position.set(x, ground + 0.08, z);
-      view.ring.scale.setScalar(land ? 1 : 1.65);
+      view.ring.scale.setScalar(land && !unit.afloat ? 1 : 1.65);
       view.attrition.visible = visible && unit.attrition;
       view.attrition.position.set(x, ground + 0.07, z);
 

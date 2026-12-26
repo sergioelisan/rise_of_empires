@@ -1,13 +1,16 @@
 //! Ponte WebAssembly da simulação. O JavaScript escreve um pedido JSON na memória, chama `roeCall`
 //! e lê a resposta em `roeOutPtr`. O estado do mundo só muda por `Command`s, como no resto do jogo.
 
+// Os objetos de `view.rs` têm muitos campos, e `json!` gasta uma recursão com cada um.
+#![recursion_limit = "256"]
+
 mod lockstep;
 mod view;
 
 use std::cell::RefCell;
 
 use roeSim::{
-    AiDifficulty, BuildingId, CampaignState, Command, GameData, MapGrid, MapKind, MapSize, MatchHandshake,
+    AiDifficulty, BuildingId, CampaignState, Command, GameData, MapGrid, MapKind, MapOptions, MapPlan, MapSize, MatchHandshake,
     PlayerId, ResourceBundle, SimWorld, TerrainType, Vec2Fx, deserializeWorld, serializeWorld,
 };
 use serde::Deserialize;
@@ -30,7 +33,7 @@ fn setUpDemo(world: &mut SimWorld) {
         }
     }
     if let Some(player) = world.playerMut(PlayerId(0)) {
-        player.age = 2;
+        player.age = 3;
         player.resources =
             ResourceBundle { food: 1500, wood: 1500, metal: 1500, wealth: 1500, knowledge: 1500 };
     }
@@ -48,7 +51,38 @@ pub struct Game {
     campaign: Option<CampaignState>,
     net: Option<Lockstep>,
     /// O último mapa gerado: a partida costuma começar no que a prévia do menu acabou de mostrar.
-    lastMap: Option<((MapKind, MapSize, u64), MapGrid)>,
+    lastMap: Option<(MapKey, Vec<(u32, u32)>, MapGrid)>,
+}
+
+/// O que define um mapa: o plano dele e quantos impérios nascem ali.
+type MapKey = (MapPlan, usize);
+
+/// O mapa pedido pelo cliente.
+#[derive(Clone, Copy, Deserialize)]
+struct MapChoice {
+    seed: u64,
+    #[serde(default)]
+    map: MapKind,
+    #[serde(default)]
+    size: MapSize,
+    #[serde(default)]
+    options: MapOptions,
+}
+
+impl MapChoice {
+    fn plan(self) -> MapPlan {
+        MapPlan { kind: self.map, side: self.size.tiles(), seed: self.seed, options: self.options }
+    }
+}
+
+/// Recusa mais impérios do que o tamanho do mapa comporta.
+fn checkPlayers(size: MapSize, players: usize) -> Result<(), String> {
+    let most = size.maxOpponents() + 1;
+    if (2..=most).contains(&players) { Ok(()) } else { Err(format!("este mapa comporta de 2 a {most} imperios")) }
+}
+
+fn two() -> usize {
+    2
 }
 
 #[derive(Deserialize)]
@@ -57,19 +91,24 @@ enum Request {
     /// Catálogo completo de `data/*.ron`.
     Data,
     NewMatch {
-        seed: u64,
-        #[serde(default)]
-        map: MapKind,
-        #[serde(default)]
-        size: MapSize,
-        nations: [String; 2],
+        #[serde(flatten)]
+        choice: MapChoice,
+        /// A do jogador e a de cada oponente.
+        nations: Vec<String>,
         ai: AiDifficulty,
         /// Cena de conferência visual com navios e aeronave perto da capital.
         #[serde(default)]
         demo: bool,
     },
+    /// Uma partida preparada do tutorial; devolve os lugares e as tropas que os objetivos dela citam.
+    Tutorial { lesson: String },
     /// Terreno e capitais de um mapa ainda não jogado, para a prévia do menu.
-    MapPreview { seed: u64, map: MapKind, size: MapSize },
+    MapPreview {
+        #[serde(flatten)]
+        choice: MapChoice,
+        #[serde(default = "two")]
+        players: usize,
+    },
     /// Aplica os comandos e avança `ticks` passos (os comandos entram só no primeiro).
     Step { commands: Vec<Command>, ticks: u32 },
     Snapshot,
@@ -82,6 +121,8 @@ enum Request {
     CanPlace { player: PlayerId, kind: String, tile: (u32, u32), wonder: Option<String> },
     WorkerSlots { kind: String, tile: (u32, u32), footprint: u32 },
     Efficiency { player: PlayerId, kind: String, center: (u32, u32) },
+    Streets,
+    Roads,
     Quota { player: PlayerId, kind: String, center: (u32, u32) },
     Checksum,
     Save,
@@ -115,27 +156,35 @@ impl Game {
         self.campaign.as_mut().ok_or_else(|| "nenhuma campanha aberta".into())
     }
 
-    fn map(&mut self, key: (MapKind, MapSize, u64)) -> &MapGrid {
-        if self.lastMap.as_ref().is_none_or(|(last, _)| *last != key) {
-            let (kind, size, seed) = key;
-            self.lastMap = Some((key, MapGrid::generate(kind, size.tiles(), size.tiles(), seed)));
+    /// O mapa e os lugares das capitais nele.
+    fn map(&mut self, key: MapKey) -> (&MapGrid, &[(u32, u32)]) {
+        if self.lastMap.as_ref().is_none_or(|(last, ..)| *last != key) {
+            let (plan, players) = key;
+            let sites = plan.startSites(players);
+            let map = plan.generate(&sites);
+            self.lastMap = Some((key, sites, map));
         }
-        &self.lastMap.as_ref().expect("gerado acima").1
+        let (_, sites, map) = self.lastMap.as_ref().expect("gerado acima");
+        (map, sites)
     }
 
     fn startMatch(
         &mut self,
-        map: (MapKind, MapSize, u64),
-        a: &str,
-        b: &str,
+        choice: MapChoice,
+        nations: &[&str],
         ai: AiDifficulty,
     ) -> Result<(), String> {
         let data = GameData::loadDefault();
-        for id in [a, b] {
+        for (i, id) in nations.iter().enumerate() {
             data.nation(id).ok_or_else(|| format!("civilizacao desconhecida: {id}"))?;
+            if nations[..i].contains(id) {
+                return Err(format!("civilizacao repetida: {id}"));
+            }
         }
-        let map = self.map(map).clone();
-        self.world = Some(SimWorld::newMatchWithAi(map, data, a, b, ai));
+        checkPlayers(choice.size, nations.len())?;
+        let key = (choice.plan(), nations.len());
+        let (map, sites) = self.map(key);
+        self.world = Some(SimWorld::newMatchAmong(map.clone(), data, nations, sites, ai));
         Ok(())
     }
 
@@ -144,17 +193,27 @@ impl Game {
             serde_json::from_str(request).map_err(|e| format!("pedido invalido: {e}"))?;
         Ok(match request {
             Request::Data => view::gameData(&GameData::loadDefault()),
-            Request::NewMatch { seed, map, size, nations: [a, b], ai, demo } => {
+            Request::NewMatch { choice, nations, ai, demo } => {
                 self.net = None;
                 let ai = if demo { AiDifficulty::Passive } else { ai };
-                self.startMatch((map, size, seed), &a, &b, ai)?;
+                let nations: Vec<&str> = nations.iter().map(String::as_str).collect();
+                self.startMatch(choice, &nations, ai)?;
                 if demo {
                     setUpDemo(self.world()?);
                 }
                 Value::Null
             }
-            Request::MapPreview { seed, map, size } => {
-                view::mapPreview(self.map((map, size, seed)))
+            Request::Tutorial { lesson } => {
+                let lesson = roeSim::tutorial::prepare(&lesson, GameData::loadDefault())?;
+                self.net = None;
+                self.world = Some(lesson.world);
+                json!({ "spots": lesson.spots, "squads": lesson.squads })
+            }
+            Request::MapPreview { choice, players } => {
+                checkPlayers(choice.size, players)?;
+                let key = (choice.plan(), players);
+                let (map, sites) = self.map(key);
+                view::mapPreview(map, sites)
             }
             Request::Step { commands, ticks } => {
                 let world = self.world()?;
@@ -174,6 +233,8 @@ impl Game {
             Request::Efficiency { player, kind, center } => {
                 json!(self.world()?.efficiencyPct(player, &kind, center))
             }
+            Request::Streets => view::streets(self.world()?),
+            Request::Roads => view::roads(self.world()?),
             Request::Quota { player, kind, center } => view::quota(self.world()?, player, &kind, center),
             Request::Checksum => json!(format!("{:016x}", self.world()?.checksum())),
             Request::Save => json!(serializeWorld(self.world()?)?),
@@ -211,9 +272,8 @@ impl Game {
                 let target = &camp.provinces[province];
                 self.net = None;
                 self.startMatch(
-                    (target.mapKind, MapSize::Small, target.mapSeed),
-                    &camp.playerNation,
-                    &target.nationId,
+                    MapChoice { map: target.mapKind, size: MapSize::Small, seed: target.mapSeed, options: MapOptions::default() },
+                    &[&camp.playerNation, &target.nationId],
                     target.difficulty,
                 )?;
                 self.world()?.applyCampaignBonuses(PlayerId(0), &camp);
@@ -259,9 +319,8 @@ impl Game {
                     "nations": [hs.hostNation, hs.clientNation],
                 });
                 self.startMatch(
-                    (hs.mapKind, hs.mapSize, hs.mapSeed),
-                    &hs.hostNation,
-                    &hs.clientNation,
+                    MapChoice { map: hs.mapKind, size: hs.mapSize, seed: hs.mapSeed, options: hs.mapOptions },
+                    &[&hs.hostNation, &hs.clientNation],
                     AiDifficulty::Passive,
                 )?;
                 result
@@ -392,6 +451,37 @@ mod tests {
                 assert!(away(city.centerTile.0, 0) <= 4 && away(city.centerTile.1, 1) <= 4);
             }
         }
+    }
+
+    #[test]
+    fn eachMapSizeHasItsOwnLimitOfOpponents() {
+        let mut game = Game::default();
+        let data = ok(&mut game, json!({"op":"data"}));
+        let ids: Vec<&Value> = data["nations"].as_array().unwrap().iter().map(|n| &n["id"]).collect();
+        for size in data["mapSizes"].as_array().unwrap() {
+            let most = size["maxOpponents"].as_u64().unwrap() as usize + 1;
+            let map = json!({"seed": 3, "map": "Coast", "size": size["id"], "ai": "Easy"});
+            let start = |players: usize| {
+                let mut request = map.clone();
+                request["op"] = json!("newMatch");
+                request["nations"] = json!(ids[..players]);
+                request.to_string()
+            };
+            game.handle(&start(most)).unwrap();
+            assert_eq!(game.world().unwrap().players.len(), most);
+            let mut request = map.clone();
+            request["op"] = json!("mapPreview");
+            request["players"] = json!(most);
+            let preview = ok(&mut game, request);
+            for (city, spot) in game.world().unwrap().cities.iter().zip(preview["capitals"].as_array().unwrap()) {
+                let away = |tile: u32, i: usize| tile.abs_diff(spot[i].as_u64().unwrap() as u32);
+                assert!(away(city.centerTile.0, 0) <= 4 && away(city.centerTile.1, 1) <= 4);
+            }
+            assert!(game.handle(&start(most + 1)).is_err());
+            assert!(game.handle(&start(1)).is_err());
+        }
+        let twice = json!({"op":"newMatch","seed":1,"nations":["roma","roma"],"ai":"Easy"});
+        assert!(game.handle(&twice.to_string()).is_err());
     }
 
     #[test]

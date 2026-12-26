@@ -668,7 +668,7 @@
             cost: (food: 0, wood: 180, metal: 150, wealth: 100, knowledge: 140),
             effect: Troops(class: Naval, attackPct: 15, armor: 0),
         ),
-        // --- Aeródromo: uma melhoria por era, a partir da Idade Média ---
+        // --- Aeródromo: só existe na última era, e as duas melhorias também ---
         (
             id: "air_1",
             name: "Tela Encerada",
@@ -676,7 +676,7 @@
             branch: Military,
             level: 1,
             researchTicks: 700,
-            minAge: 2,
+            minAge: 3,
             requires: None,
             cost: (food: 0, wood: 140, metal: 100, wealth: 60, knowledge: 90),
             effect: Troops(class: Air, attackPct: 0, armor: 1),

@@ -3,11 +3,13 @@
 
 import * as THREE from "three";
 import { CHUNK, MARGIN, PADDED, type Range } from "./chunks";
-import { FOG, NO_OWNER, TERRAIN, type Game } from "./game";
+import { FLORA, propShapes, type PropKind } from "./climate";
+import { FOG, NATIVE, NO_OWNER, TERRAIN, type Game } from "./game";
 import { createGroundPainter, GROUND_TILES, groundUv, waterUv } from "./ground";
-import { LowPoly, lowPolyMaterial, rgbToLinear, tint, v3, type Rgb } from "./lowpoly";
+import { lowPolyMaterial, rgbToLinear, v3, type Rgb } from "./lowpoly";
 import { mountainGeometry } from "./mountains";
 import { hash, hash01, mix } from "./noise";
+import { touchScreen } from "./touch";
 import { createRoads, ROAD_FRAGMENT, ROAD_PARS } from "./roads";
 
 const TAU = Math.PI * 2;
@@ -19,6 +21,7 @@ const [HIGHEST, SHADOW] = [10, 7];
 
 /** Cores principal e de destaque da civilização de um jogador. */
 export function playerColors(game: Game, owner: number): [Rgb, Rgb] {
+  if (owner === NATIVE) return [[0.5, 0.24, 0.07], [0.8, 0.72, 0.5]];
   const nation = game.playerNation(owner);
   return [
     rgbToLinear(nation?.primaryColorRgb ?? [196, 48, 48]),
@@ -89,34 +92,27 @@ function waterGeometry({ x0, y0, x1, y1 }: Range): THREE.BufferGeometry {
   return geometry;
 }
 
-/** Modelos de tamanho 1, virados para +X, repetidos em cada árvore e pedra. */
-function propShapes(): Record<"pine" | "oak" | "stone", THREE.BufferGeometry> {
-  const pine = new LowPoly();
-  pine.addTaperedPrism(v3(0, 0, 0), 0.08, 0.05, 0.42, 5, 0, [0.28, 0.18, 0.11]);
-  const layers = [[0.3, 0.44, 0.56, 0.9], [0.64, 0.35, 0.5, 1], [0.95, 0.24, 0.44, 1.12]];
-  layers.forEach(([y, radius, size, light], i) =>
-    pine.addCone(v3(0, y, 0), radius, size, 6, i * 0.52, tint([0.11, 0.29, 0.14], light)));
-  const oak = new LowPoly();
-  oak.addTaperedPrism(v3(0, 0, 0), 0.09, 0.055, 0.52, 5, 0, [0.32, 0.21, 0.13]);
-  oak.addFacetedCrown(v3(0, 0.78, 0), 0.38, 0.34, 0, [0.18, 0.38, 0.12]);
-  oak.addFacetedCrown(v3(0.14, 0.94, 0), 0.26, 0.25, 1.1, [0.23, 0.45, 0.14]);
-  const stone = new LowPoly();
-  stone.addFacetedCrown(v3(0, 0, 0), 1, 0.65, 0, [1, 1, 1]);
-  return { pine: pine.build(), oak: oak.build(), stone: stone.build() };
-}
-
 interface Prop { position: THREE.Vector3; scale: number; yaw: number; color: Rgb }
 
 /** Árvores e pedras do pedaço. */
-function placeProps(game: Game, { x0, y0, x1, y1 }: Range): Record<"pine" | "oak" | "stone", Prop[]> {
-  const { width, tiles, seed } = game.map;
-  const props: ReturnType<typeof placeProps> = { pine: [], oak: [], stone: [] };
+function placeProps(game: Game, { x0, y0, x1, y1 }: Range): Partial<Record<PropKind, Prop[]>> {
+  const { width, tiles, seed, climate } = game.map;
+  const { woods, extra, field } = FLORA[climate];
+  // No celular a mata fechada fica com menos árvores: são elas que mais pesam no desenho.
+  const more = touchScreen ? 0 : extra;
+  const props: ReturnType<typeof placeProps> = {};
+  const add = (kind: PropKind, prop: Prop) => (props[kind] ??= []).push(prop);
+  /** A planta sorteada por `at`, de 0 a 1. */
+  const plant = (at: number): PropKind => {
+    for (const [kind, share] of woods) if ((at -= share) < 0) return kind;
+    return woods[woods.length - 1][0];
+  };
   for (let ty = y0; ty < y1; ty++) {
     for (let tx = x0; tx < x1; tx++) {
       const kind = tiles[ty * width + tx];
       const random = (salt: number) => hash01(tx, ty, seed ^ salt);
       if (kind === TERRAIN.forest) {
-        const count = 2 + (hash(tx, ty, seed ^ 0x11) % 2);
+        const count = 2 + more + (hash(tx, ty, seed ^ 0x11) % 2);
         for (let i = 0; i < count; i++) {
           const s = seed + Math.imul(i, 0x9e3779b9);
           const at = (salt: number) => hash01(tx, ty, s ^ salt);
@@ -125,10 +121,16 @@ function placeProps(game: Game, { x0, y0, x1, y1 }: Range): Record<"pine" | "oak
           const wy = game.heightAt(wx, wz);
           if (wy < 0.12) continue;
           const shade = 0.85 + 0.3 * at(0xf6);
-          props[at(0xe5) < 0.58 ? "pine" : "oak"].push({
+          add(plant(at(0xe5)), {
             position: v3(wx, wy - 0.08, wz), scale: 0.78 + 0.44 * at(0xc3), yaw: TAU * at(0xd4), color: [shade, shade, shade],
           });
         }
+      } else if (field && kind === TERRAIN.grass && random(0x5151) < field[1]) {
+        const [wx, wz] = [tx + 0.2 + 0.6 * random(0x5252), ty + 0.2 + 0.6 * random(0x5353)];
+        const shade = 0.85 + 0.3 * random(0x5454);
+        add(field[0], {
+          position: v3(wx, game.heightAt(wx, wz) - 0.02, wz), scale: 0.6 + 0.5 * random(0x5555), yaw: TAU * random(0x5656), color: [shade, shade, shade],
+        });
       } else if (kind === TERRAIN.mountain || kind === TERRAIN.hill) {
         // Pedras soltas nas colinas e, mais juntas, no sopé das montanhas; algumas com veios de ferro.
         const mountain = kind === TERRAIN.mountain;
@@ -140,7 +142,7 @@ function placeProps(game: Game, { x0, y0, x1, y1 }: Range): Record<"pine" | "oak
         const scale = 0.16 + 0.18 * random(0xcccc);
         const tone = 0.2 + 0.1 * random(0xeeee);
         const color: Rgb = mountain && random(0x4444) < 0.45 ? [tone * 1.05, tone * 0.42, tone * 0.22] : [tone, tone * 1.01, tone * 1.02];
-        props.stone.push({ position: v3(wx, wy - 0.05 + scale * 0.42, wz), scale, yaw: TAU * random(0x7777), color });
+        add("stone", { position: v3(wx, wy - 0.05 + scale * 0.42, wz), scale, yaw: TAU * random(0x7777), color });
       }
     }
   }
@@ -278,7 +280,7 @@ function createChunk(game: Game, range: Range, shared: ReturnType<typeof createS
 
   const pose = new THREE.Object3D();
   const color = new THREE.Color();
-  for (const [kind, props] of Object.entries(placeProps(game, range)) as [keyof typeof shared.shapes, Prop[]][]) {
+  for (const [kind, props] of Object.entries(placeProps(game, range)) as [PropKind, Prop[]][]) {
     if (!props.length) continue;
     const mesh = keep(new THREE.InstancedMesh(shared.shapes[kind], shared.props, props.length));
     props.forEach((prop, i) => {
@@ -303,7 +305,7 @@ function createChunk(game: Game, range: Range, shared: ReturnType<typeof createS
       const near = ({ tile: [x, y], range: r }: Game["selectedAreas"][number]) =>
         x + r >= x0 - MARGIN && x - r <= x1 + MARGIN && y + r >= y0 - MARGIN && y - r <= y1 + MARGIN;
       const areas = game.selectedAreas.filter(near);
-      const newKey = `${game.chunkVersion(x0, y0)}:${game.showFog}:${areas.map((a) => `${a.tile}/${a.range}`)}`;
+      const newKey = `${game.chunkVersion(x0, y0)}:${game.foggy}:${areas.map((a) => `${a.tile}/${a.range}`)}`;
       if (key === newKey) return;
       key = newKey;
       if (paintOverlay(game, range, areas, pixels, looks)) overlay.needsUpdate = true;

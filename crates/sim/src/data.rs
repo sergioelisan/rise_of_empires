@@ -3,12 +3,15 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::sites::SiteCatalog;
+
 const DEFAULT_UNITS_RON: &str = include_str!("../../../data/units.ron");
 const DEFAULT_BUILDINGS_RON: &str = include_str!("../../../data/buildings.ron");
 const DEFAULT_TECHS_RON: &str = include_str!("../../../data/techs.ron");
 const DEFAULT_NATIONS_RON: &str = include_str!("../../../data/nations.ron");
 const DEFAULT_CITIES_RON: &str = include_str!("../../../data/cities.ron");
 const DEFAULT_LEADERS_RON: &str = include_str!("../../../data/leaders.ron");
+const DEFAULT_SITES_RON: &str = include_str!("../../../data/sites.ron");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum ResourceKind {
@@ -111,12 +114,14 @@ pub enum UnitClass {
     Supply,
     /// Carruagem de comércio: não luta, leva mercadorias entre dois mercados (ver `trade.rs`).
     Trade,
+    /// Mercador: não luta, explora recursos exclusivos e se assenta em cidades independentes (ver `sites.rs`).
+    Merchant,
 }
 
 impl UnitClass {
     /// Quem trabalha para a economia e não faz parte do exército.
     pub fn isCivilian(self) -> bool {
-        matches!(self, Self::Citizen | Self::Trade)
+        matches!(self, Self::Citizen | Self::Trade | Self::Merchant)
     }
 }
 
@@ -127,6 +132,9 @@ pub enum MovementDomain {
     Land,
     Naval,
     Air,
+    /// Terra e mar: como andam as tropas de quem tem um Estaleiro. Nenhuma unidade é deste domínio (ver
+    /// `SimWorld::travelDomain`).
+    Amphibious,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -307,6 +315,9 @@ pub struct BuildingDef {
     /// Só dentro do próprio império. Sem isso, vale qualquer lugar fora do território inimigo, com
     /// rendimento menor longe das cidades.
     pub requiresBorder: bool,
+    /// Não se constrói: é um Mercador que a ergue, num recurso exclusivo.
+    #[serde(default)]
+    pub byMerchant: bool,
     /// Se verdadeiro (Estaleiro), deve ser posicionado próximo a um tile de água.
     #[serde(default)]
     pub requiresShore: bool,
@@ -528,6 +539,7 @@ pub struct GameData {
     pub wonders: Vec<WonderDef>,
     pub cityNames: Vec<CityNames>,
     pub leaders: Vec<NationLeaders>,
+    pub sites: SiteCatalog,
 }
 
 impl GameData {
@@ -558,6 +570,7 @@ impl GameData {
             DEFAULT_NATIONS_RON,
             DEFAULT_CITIES_RON,
             DEFAULT_LEADERS_RON,
+            DEFAULT_SITES_RON,
         )
         .expect("dados RON embutidos devem ser válidos")
     }
@@ -574,6 +587,7 @@ impl GameData {
             &read("nations.ron")?,
             &read("cities.ron")?,
             &read("leaders.ron")?,
+            &read("sites.ron")?,
         )
     }
 
@@ -584,6 +598,7 @@ impl GameData {
         nationsRon: &str,
         citiesRon: &str,
         leadersRon: &str,
+        sitesRon: &str,
     ) -> Result<Self, String> {
         let units: Vec<UnitDef> =
             ron::from_str(unitsRon).map_err(|e| format!("erro em units.ron: {e}"))?;
@@ -597,6 +612,7 @@ impl GameData {
             ron::from_str(citiesRon).map_err(|e| format!("erro em cities.ron: {e}"))?;
         let leaders =
             ron::from_str(leadersRon).map_err(|e| format!("erro em leaders.ron: {e}"))?;
+        let sites = ron::from_str(sitesRon).map_err(|e| format!("erro em sites.ron: {e}"))?;
         Ok(Self {
             units,
             buildings,
@@ -606,6 +622,7 @@ impl GameData {
             wonders: nationsFile.wonders,
             cityNames,
             leaders,
+            sites,
         })
     }
 
@@ -654,7 +671,7 @@ impl GameData {
             UnitClass::Cavalry => &ageDef.cavalryTitle,
             UnitClass::Siege => &ageDef.siegeTitle,
             UnitClass::Air if age >= 3 => "Biplano",
-            UnitClass::Citizen | UnitClass::Naval | UnitClass::Air | UnitClass::Supply | UnitClass::Trade => &def.name,
+            UnitClass::Citizen | UnitClass::Naval | UnitClass::Air | UnitClass::Supply | UnitClass::Trade | UnitClass::Merchant => &def.name,
         }
     }
 
@@ -716,7 +733,10 @@ mod tests {
         let command: Vec<_> = data.techs.iter().filter(|t| t.building == "castle").collect();
         assert_eq!(command.iter().map(|t| t.minAge).collect::<Vec<_>>(), [1, 2, 3]);
         assert!(command.iter().all(|t| matches!(t.effect, TechEffect::Command { .. })));
-        // Cada construção militar melhora só tropas que ela mesma treina, a partir da era em que aparece.
+        // Cada construção militar melhora só tropas que ela mesma treina, uma vez por era a partir da em que aparece.
+        // O Aeródromo só existe na última, e tem as duas melhorias nela.
+        assert_eq!(data.building("airfield").unwrap().minAge, 3);
+        assert_eq!(data.unit("airship").unwrap().minAge, 3);
         for id in ["barracks", "stable", "siege_workshop", "dock", "airfield"] {
             let techs: Vec<_> = data.techs.iter().filter(|t| t.building == id).collect();
             for u in data.units.iter().filter(|u| u.trainedAt == id && u.attack > 0) {
@@ -725,7 +745,8 @@ mod tests {
                     .filter(|t| matches!(t.effect, TechEffect::Troops { class, .. } if class == u.class))
                     .map(|t| t.minAge)
                     .collect();
-                assert_eq!(ages, (data.building(id).unwrap().minAge..4).collect::<Vec<_>>(), "{}", u.id);
+                let expected = if id == "airfield" { vec![3, 3] } else { (data.building(id).unwrap().minAge..4).collect() };
+                assert_eq!(ages, expected, "{}", u.id);
             }
             for t in techs {
                 let TechEffect::Troops { class, .. } = t.effect else { panic!("{}", t.id) };

@@ -10,6 +10,7 @@ export function createLabels(game: Game, camera: THREE.Camera, canvas: HTMLCanva
   ui.prepend(layer);
   const labels = new Map<number, HTMLElement>();
   const rulers = new Map<number, HTMLElement>();
+  const sites = new Map<number, HTMLElement>();
   let worldId = -1;
   const point = new THREE.Vector3();
 
@@ -49,17 +50,38 @@ export function createLabels(game: Game, camera: THREE.Camera, canvas: HTMLCanva
     }
   }
 
+  /** Recursos exclusivos e cidades independentes, com a cor de quem os controla. */
+  function updateSites(): void {
+    for (const site of game.snap.sites) {
+      let label = sites.get(site.id);
+      if (!label) {
+        label = h(site.kind === "City" ? "span.city.free" : "span.city.resource", {}, game.siteName(site));
+        sites.set(site.id, label);
+        layer.append(label);
+      }
+      label.hidden = game.fogAt(site.tile) === FOG.unexplored;
+      if (label.hidden) continue;
+      if (site.holder === null) label.style.removeProperty("--owner");
+      else paint(label, site.holder);
+      const front = site.kind === "City" ? 4 : 2;
+      const [x, z] = [site.tile[0] + front, site.tile[1] + front];
+      place(label, x, game.heightAt(x, z), z, "0");
+    }
+  }
+
   return {
     update(): void {
       if (worldId !== game.worldId) {
         worldId = game.worldId;
         labels.clear();
         rulers.clear();
+        sites.clear();
         layer.replaceChildren();
       }
       layer.hidden = game.mode !== "playing" && game.mode !== "paused";
       if (layer.hidden) return;
       updateRulers();
+      updateSites();
       for (const city of game.snap.cities) {
         const b = game.building(city.building);
         let label = labels.get(city.id);

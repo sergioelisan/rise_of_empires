@@ -6,6 +6,7 @@ const PAPER = "#f3e6c4";
 const STONE = "#b9a98a";
 const BRICK = "#a5402f";
 const WOOD = "#8a5a30";
+const STRAW = "#c79a4b";
 const SKIN = "#d9a679";
 const STEEL = "#8d99a3";
 const NAVY = "#34517a";
@@ -42,6 +43,14 @@ const DRAWINGS: Record<string, string> = {
   attack:
     path("M4 3l12 12-1.500 1.500L3 5z", "#d5dadd") + path("M20 3 8 15l1.500 1.500L21 5z", "#d5dadd") +
     path("M13.500 18 18 13.500M10.500 18 6 13.500", "none", 1.8) + path("M16 16l4.500 4.500M8 16l-4.500 4.500", "none", 2.4),
+  // Modos de combate: espada em riste, escudo e a estaca de quem não sai do lugar.
+  stance_attack:
+    path("M19.500 2.500 21.500 4.500 10 16 8 14z", "#d5dadd") + path("M5.500 12.500l6 6", "none", 2.400) + path("M8 16l-4.500 4.500", "none", 2.800) +
+    hatch("M3 9.500h4M5 5.500h6M14.500 18h4"),
+  stance_defend:
+    path("M12 2.500l8 2.500v6c0 5-3.200 8.500-8 10.500-4.800-2-8-5.500-8-10.500V5z", STEEL) + path("M12 6v11.500M7.500 10.500h9", "none", 2),
+  stance_hold:
+    path("M7.500 3h9L21 7.500v9L16.500 21h-9L3 16.500v-9z", BRICK) + `<path d="M7.500 12h9" stroke="${PAPER}" stroke-width="3.200"/>`,
   explore:
     path("M2.500 9.500 14 4.500l2.500 5.500L5 15z", BRASS) + path("M14 4.500l5.500-2.500 3 7-6 1z", "#e6bd62") +
     path("M10.500 13 6.500 21.500M11.500 12.500V21.500M12.500 12 17.500 21.500", "none", 1.500) + hatch("M6 8l2.300 5.300M10 6.300l2.300 5.300"),
@@ -269,6 +278,30 @@ const DRAWINGS: Record<string, string> = {
     path("M4 9 10.500 4 17 9z", BRICK) + path("M7 6.700 8.500 9M10.500 4v5M14 6.700 12.500 9", "none", 0.800) + path("M5 9v6M16 9v6", "none", 1.200) +
     path("M6.500 15v-3.500c0-1.500 3-1.500 3 0V15z", BRICK) + `<ellipse cx="12.700" cy="12" rx="2.300" ry="1" fill="#e6bd62"/>` + path("M10.400 12v3h4.600v-3", BRASS) +
     path("M3 15h15v2H3z", WOOD) + path("M18 16h5", "none", 1.800) + circle(10.500, 18, 4, PAPER) + path("M10.500 14v8M6.500 18h8", "none", 0.900) + circle(10.500, 18, 1, INK),
+  merchant:
+    path("M5 22c0-5.500 2.500-8 7-8s7 2.500 7 8z", "#6b3a86") + path("M9.500 14.500 12 18l2.500-3.500", BRASS) + path("M8 7.500h8V10.500c0 2.500-1.700 4-4 4s-4-1.500-4-4z", SKIN) +
+    path("M6.500 7.500C6 3.500 9 2 12 2s6 1.500 5.500 5.500c-3-1-8-1-11 0z", BRICK) + circle(12, 4.600, 1, BRASS) + circle(17.500, 18.500, 3, "#e6bd62") + path("M17.500 17v3", "none", 0.900),
+  free_city:
+    path("M2.500 21v-6h7v6z", PAPER) + path("M1.500 15.500 6 9.500l4.500 6z", STRAW) + path("M13 21v-7h8v7z", PAPER) + path("M12 14.500 17 7l5 7.500z", STRAW) +
+    path("M5 21v-3h2v3zM15.800 21v-4h2.400v4z", INK) + path("M11.500 21V2", "none", 1.400) + path("M11.500 2.500 17 4l-5.500 2.500z", BRASS),
+  trading_post:
+    path("M3 20v-8h12v8z", PAPER) + path("M1.500 12.500 9 5l7.500 7.500z", BRICK) + path("M7 20v-5h4v5z", INK) + path("M16 20v-5h5.500v5z", WOOD) + path("M16 17.500h5.500M18.700 15v5", "none", 0.700) +
+    path("M9 5V1.500") + path("M9 1.500 13 2.700 9 4z", BRASS),
+  wild_horses:
+    path("M4 22c0-7 2-9 5-11l-4.500 2L2.500 10 8 4.500 9.500 2l2.500 2c6 1 8 7 8 12v6z", "#7a4a26") + path("M12 4c6 1 8 7 8 12v4c-3-4-2-10-8-16z", INK) + circle(8.700, 7, 0.700, INK) + hatch("M2 20h3M20.500 20.500h2.500"),
+  bison:
+    path("M3 19V11c1-5 6-7.500 10-6 5 1.500 8 4 8 8v6h-2.500v-4H15v4h-2.500l-1-4H7.500v4H5z", "#4a2c18") + path("M3 11C1.500 13 1.500 16 4 17.500c2 0 3-1.500 3-3.500", "#2f1a0e") +
+    path("M4.500 11.500C3 10.500 2.500 9 3.500 7.500", "none", 1.600) + circle(5, 13.500, 0.700, PAPER),
+  gold_mine:
+    path("M2 20 7 9l4 3 4-7 7 15z", STONE) + path("M9 20l2-4 2.500 1.500L16 14l2.500 6z", "#e6bd62") + circle(7.500, 14, 1.300, "#e6bd62") + circle(15, 9.500, 1.200, "#e6bd62") + hatch("M4 18.500l2-4M18 15l2 4"),
+  strategic_minerals:
+    path("M7 21 4.500 12 8 5l3.500 7L10 21z", "#3f8f7c") + path("M13 21l-1.500-7L15 3l4 9-2 9z", "#4d6fa8") + path("M2 21l1-5 3 2 1 3zM17 21l1.500-6L22 18l-.500 3z", "#b0683a") + hatch("M8 5v16M15 3v18"),
+  ruins:
+    path("M2 21h20v-2H2z", STONE) + path("M4 19V6h3.500v13zM10.500 19v-8.500l3.500 1.500v7zM17 19V5h3.500v14z", PAPER) + path("M3 6V3.500h5.500V6zM16 5V2.500h5.500V5z", STONE) + hatch("M5.200 8v9M6.400 8v9M18.200 7v10M19.400 7v10M12.200 13v5"),
+  noble_timber:
+    path("M10.500 21v-8h3v8z", WOOD) + path("M12 1.500 18 9h-3l4.500 6h-15L9 9H6z", "#4c6b3a") + hatch("M12 4v9M9.500 11.500l2.500 1.500 2.500-1.500") + path("M3 21h18", "none", 1.300),
+  salt_flats:
+    path("M2 19 7 9l5 10z", PAPER) + path("M10 19l5-13 7 13z", "#fffaf0") + path("M1.500 19h21v2.500h-21z", STEEL) + hatch("M15 9v8M13 14v4M17.500 13v5M7 12v5"),
   galley:
     path("M2 14h17l3-3c0 6-3 8.500-6 8.500H7C4 19.500 2.500 17 2 14z", WOOD) + path("M11 14V2", "none", 1.5) +
     path("M5.500 3.500h11c1.500 3 1.500 5 0 8h-11c1.500-3 1.500-5 0-8z", PAPER) + path("M9 3.500h4c1.200 3 1.200 5 0 8H9c1.200-3 1.200-5 0-8z", BRICK) +

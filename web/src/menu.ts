@@ -1,14 +1,17 @@
 // Menu principal e suas telas, sala do multiplayer, pausa e mapa da campanha.
 
+import { CHART_COLORS } from "./climate";
 import { button, h } from "./dom";
-import { NET_PORT, type Game, type VolumeChannel } from "./game";
+import { mapKey, NET_PORT, type Game, type MapTab, type SavedMap, type VolumeChannel } from "./game";
 import { install } from "./install";
+import { LESSON_GROUPS } from "./lessons";
 import logo from "./logo.svg";
 import battle from "./menu-battle.webm";
 import { media } from "./media";
 import { net, quit } from "./platform";
 import { hint, touchScreen } from "./touch";
-import type { ByteRgb } from "./types";
+import type { ByteRgb, Level, MapKind } from "./types";
+import studio from "./united-gamers.svg";
 
 /** Todos os autores de obras de terceiros, no rodapé do menu. Um teste confere com CREDITS.md quem fez as gravações. */
 const CREDITS = [
@@ -22,10 +25,10 @@ const CREDITS = [
   ["Gráficos 3D", "Three.js (three.js authors), MIT."],
 ];
 
-/** Na ordem de `TERRAIN`, como numa carta impressa. */
-const CHART_COLORS: ByteRgb[] = [
-  [178, 190, 180], [232, 214, 172], [222, 205, 158], [150, 150, 104], [200, 172, 122], [142, 112, 84],
-];
+/** Quem assina os commits do repositório. Ao entrar alguém novo, acrescente o nome aqui, sem o e-mail: o jogo é público. */
+const PROGRAMMERS = ["Sergio Lisan"];
+const REPOSITORY = "github.com/sergioelisan/rise_of_empires";
+
 const COAST_COLOR: ByteRgb = [84, 74, 62];
 
 /** Pontos de lado da prévia do mapa. */
@@ -102,8 +105,8 @@ export function createMenu(game: Game, ui: HTMLElement) {
 
   const colorOf = (index: number) => `rgb(${(game.data.nations[index]?.primaryColorRgb ?? UNKNOWN_COLOR).join(" ")})`;
 
-  /** Lista de civilizações, com a cor da escolhida. `taken` é a do outro lado, que não se pode repetir. */
-  function nationList(label: string, options: number[], chosen: number, taken: number, choose: (index: number) => void): HTMLElement {
+  /** Lista de civilizações, com a cor da escolhida. `taken` são as dos outros lados, que não se podem repetir. */
+  function nationList(label: string, options: number[], chosen: number, taken: number[], choose: (index: number) => void): HTMLElement {
     const list = h("select", {
       ariaLabel: label,
       onchange: () => {
@@ -111,7 +114,7 @@ export function createMenu(game: Game, ui: HTMLElement) {
         choose(Number(list.value));
         game.uiVersion++;
       },
-    }, ...options.map((i) => h("option", { value: String(i), disabled: i !== RANDOM && i === taken, selected: i === chosen },
+    }, ...options.map((i) => h("option", { value: String(i), disabled: i !== RANDOM && taken.includes(i), selected: i === chosen },
       game.data.nations[i]?.name ?? "Aleatória")));
     list.style.setProperty("--nation", colorOf(chosen));
     return list;
@@ -120,28 +123,27 @@ export function createMenu(game: Game, ui: HTMLElement) {
     const { nations } = game.data;
     return nations.map((_, i) => i).sort((a, b) => nations[a].name.localeCompare(nations[b].name, "pt-BR"));
   };
-  /** Lista com setas, que pulam a civilização do outro lado. */
-  function nationStepper(label: string, options: number[], chosen: number, taken: number, choose: (index: number) => void): HTMLElement {
+  /** Lista com setas, que pulam as civilizações dos outros lados. */
+  function nationStepper(label: string, options: number[], chosen: number, taken: number[], choose: (index: number) => void): HTMLElement {
     return stepper(label, nationList(label, options, chosen, taken, choose), (by) => {
       let at = options.indexOf(chosen);
-      do at = cycle(at, by, options.length); while (options[at] !== RANDOM && options[at] === taken);
+      do at = cycle(at, by, options.length); while (options[at] !== RANDOM && taken.includes(options[at]));
       choose(options[at]);
     });
   }
   const cycle = (index: number, by: number, count: number) => (index + by + count) % count;
 
-  /** Prévia do mapa escolhido, em tons de carta antiga, com as duas capitais marcadas. */
-  function mapChart(): HTMLCanvasElement {
-    const { seed, map, size } = game.setup;
-    const { player, enemy } = sides();
-    const wanted = [player, enemy, seed, map, size].join(":");
+  /** Prévia do mapa escolhido, em tons de carta antiga, com as capitais marcadas. */
+  function mapChart(chosen: number[]): HTMLCanvasElement {
+    const wanted = `${chosen}:${mapKey(game.setup)}`;
     // Gerar um mapa imenso demora: o menu é redesenhado a cada clique, mas a prévia só se o mapa mudar.
-    if (chart?.key !== wanted) chart = { key: wanted, canvas: drawChart() };
+    if (chart?.key !== wanted) chart = { key: wanted, canvas: drawChart(chosen) };
     return chart.canvas;
   }
 
-  function drawChart(): HTMLCanvasElement {
-    const preview = game.mapPreview();
+  function drawChart(chosen: number[]): HTMLCanvasElement {
+    const preview = game.mapPreview(chosen.length);
+    const chartColors = CHART_COLORS[game.data.maps.find((m) => m.id === game.setup.map)?.climate ?? "Temperate"];
     // Nos mapas grandes, um ponto a cada tantos tiles: mais que isso não se vê neste tamanho.
     const step = Math.ceil(preview.width / CHART_POINTS);
     const [width, height] = [Math.floor(preview.width / step), Math.floor(preview.height / step)];
@@ -156,11 +158,10 @@ export function createMenu(game: Game, ui: HTMLElement) {
       const x = i % width;
       const coast = isWater(i) && ((x > 0 && !isWater(i - 1)) || (x + 1 < width && !isWater(i + 1)) ||
         (i >= width && !isWater(i - width)) || (i + width < tiles.length && !isWater(i + width)));
-      image.data.set([...(coast ? COAST_COLOR : CHART_COLORS[Number(tiles[i])]), 255], i * 4);
+      image.data.set([...(coast ? COAST_COLOR : chartColors[Number(tiles[i])]), 255], i * 4);
     }
     context.putImageData(image, 0, 0);
-    const { player, enemy } = sides();
-    const colors = [player, enemy].map(colorOf);
+    const colors = chosen.map(colorOf);
     capitals.forEach(([x, y], i) => {
       context.beginPath();
       context.arc(x + 1, y + 1, width / 32, 0, Math.PI * 2);
@@ -181,70 +182,180 @@ export function createMenu(game: Game, ui: HTMLElement) {
       h("nav", {},
         game.hasAutosave && act("Continuar partida", () => game.resumeAutosave(), { primary: true }),
         act("Nova Partida", () => game.openPage("match")),
+        act("Tutorial", () => game.openPage("tutorial")),
         act("Conquista do Mundo", () => game.openConquest()),
         act("Jogar em Rede", () => game.openPage("net")),
-        act("Opções", () => game.openPage("options")),
+        // Na mesma linha, para os créditos do rodapé não saírem da tela.
+        h("div.pair", {}, act("Opções", () => game.openPage("options")), act("Sobre", () => game.openPage("about"))),
         install.way && act("Instalar no aparelho", () => (install.way === "prompt" ? install.ask() : game.openPage("install"))),
         quit && act("Sair", quit),
       ),
       h("footer", {}, ...CREDITS.map(([work, authors]) => h("p", {}, h("strong", {}, `${work}: `), authors))),
     );
 
-  /** O que cada lado escolheu: o índice da civilização ou `RANDOM`. */
-  const sides = () => {
+  function tutorial(): HTMLElement {
+    const total = LESSON_GROUPS.reduce((sum, g) => sum + g.lessons.length, 0);
+    const done = LESSON_GROUPS.flatMap((g) => g.lessons).filter((l) => game.lessonsDone.has(l.id)).length;
+    const next = LESSON_GROUPS.flatMap((g) => g.lessons).find((l) => !game.lessonsDone.has(l.id));
+    return h("div.card.paper.tutorial", {},
+      h("header", {},
+        h("h1", {}, "Tutorial"),
+        h("p", {}, "Cada lição abre uma partida preparada. Faça na ordem ou escolha a que quiser."),
+        done > 0 && h("p.note", {}, `${done} de ${total} concluídas`),
+      ),
+      ...LESSON_GROUPS.map(({ title, lessons }, group) => h("section", {},
+        h("h2", {}, title),
+        ...lessons.map((l) => {
+          const element = act(l.name, () => game.startLesson(l.id), {
+            note: l.summary, primary: l === next, badge: game.lessonsDone.has(l.id) ? "✓" : undefined,
+          });
+          if (game.lessonsDone.has(l.id)) element.ariaLabel = `${l.name}, concluída`;
+          return element;
+        }),
+        group === LESSON_GROUPS.length - 1 && back(),
+      )),
+    );
+  }
+
+  /** O que cada lado escolheu, o jogador primeiro: o índice da civilização ou `RANDOM`. */
+  const sides = (opponents: number) => {
     const { setup, drawn } = game;
-    return { player: drawn.player ? RANDOM : setup.player, enemy: drawn.enemy ? RANDOM : setup.enemy };
+    const rivals = Array.from({ length: opponents }, (_, i) => (drawn.enemies[i] ? RANDOM : setup.enemies[i]));
+    return [drawn.player ? RANDOM : setup.player, ...rivals];
   };
 
-  /** Escolha dos impérios; um nunca é igual ao outro. */
-  function empires(rival: string): HTMLElement[] {
-    const chosen = sides();
+  /** Escolha dos impérios, que nunca se repetem. `count` é a linha com o número de oponentes. */
+  function empires(rival: string, chosen: number[], count?: HTMLElement): (HTMLElement | undefined)[] {
     const options = [RANDOM, ...alphabetical()];
-    const side = (label: string, key: "player" | "enemy", other: "player" | "enemy") => [
-      nationStepper(label, options, chosen[key], chosen[other], (index) => {
-        game.drawn[key] = index === RANDOM;
-        if (index !== RANDOM) game.setup[key] = index;
-      }),
-      h("p.note.bonus", {}, chosen[key] === RANDOM ? "Sorteada quando a partida começar." : `${game.data.nations[chosen[key]].summary}.`),
+    const choose = (side: number) => (index: number) => {
+      const { setup, drawn } = game;
+      if (side === 0) {
+        drawn.player = index === RANDOM;
+        if (index !== RANDOM) setup.player = index;
+      } else {
+        drawn.enemies[side - 1] = index === RANDOM;
+        if (index !== RANDOM) setup.enemies[side - 1] = index;
+      }
+    };
+    const others = (side: number) => chosen.filter((_, i) => i !== side);
+    const side = (label: string, i: number) => [
+      nationStepper(label, options, chosen[i], others(i), choose(i)),
+      h("p.note.bonus", {}, chosen[i] === RANDOM ? "Sorteada quando a partida começar." : `${game.data.nations[chosen[i]].summary}.`),
     ];
-    return [...side("Você", "player", "enemy"), ...side(rival, "enemy", "player")];
+    // Com vários rivais, só as listas, para todos caberem na tela.
+    const rivals = chosen.length === 2 ? side(rival, 1) : [h("div.rivals", {}, ...chosen.slice(1).map((nation, i) =>
+      nationList(`${rival} ${i + 1}`, options, nation, others(i + 1), choose(i + 1))))];
+    return [...side("Você", 0), count, ...rivals];
+  }
+
+  /** Quantos oponentes enfrentar, até o que o mapa comporta. */
+  function opponents(): HTMLElement {
+    const { opponents: chosen, maxOpponents: most, data, setup } = game;
+    const size = data.mapSizes.find((s) => s.id === setup.size)!.label.toLowerCase();
+    return h("div.opponents", {},
+      stepper("Oponentes", `${chosen}`, (by) => void (setup.opponents = cycle(chosen - 1, by, most) + 1)),
+      h("p.note", {}, `Até ${most} no mapa ${size}. ${chosen > 1 ? "Todos lutam contra todos." : ""}`),
+    );
   }
 
   /** Na campanha só há um lado a escolher; a escolha não pode deixar os dois impérios iguais em Nova Partida. */
   function campaignEmpire(): HTMLElement {
     const { setup } = game;
     const choose = (index: number) => {
-      if (index === setup.enemy) setup.enemy = setup.player;
+      if (index === setup.enemies[0]) setup.enemies[0] = setup.player;
       setup.player = index;
     };
-    return nationStepper("Império", alphabetical(), setup.player, RANDOM, choose);
+    return nationStepper("Império", alphabetical(), setup.player, [], choose);
   }
 
-  function battlefield(): HTMLElement {
-    const { setup, data } = game;
+  /** O último mapa escolhido em cada aba, para voltar a ele. */
+  const lastMap: Record<"preset" | "random", MapKind> = { preset: "GreatPlain", random: "Plains" };
+
+  function openTab(tab: MapTab): void {
+    const { setup } = game;
+    lastMap[game.presetMap ? "preset" : "random"] = setup.map;
+    game.mapTab = tab;
+    if (tab === "saved") {
+      // Já mostra um da lista, e não um mapa que não está nela.
+      const current = game.savedMaps.some((m) => mapKey(m) === mapKey(setup));
+      if (!current && game.savedMaps.length) useMap(game.savedMaps[0]);
+    } else setup.map = lastMap[tab];
+  }
+
+  function useMap({ map, size, seed, options, opponents }: SavedMap): void {
+    Object.assign(game.setup, { map, size, seed, options: { ...options }, opponents });
+  }
+
+  const LEVELS: Level[] = ["Low", "Normal", "High"];
+  /** O que se diz de cada opção que não está no normal. */
+  const RESOURCE_WORDS = {
+    water: { Low: "pouca água", High: "muita água" }, wood: { Low: "pouca madeira", High: "muita madeira" },
+    iron: { Low: "pouco ferro", High: "muito ferro" },
+  };
+  const describe = ({ size, seed, options: o }: SavedMap) => [
+    game.data.mapSizes.find((s) => s.id === size)?.label, `semente ${seed}`,
+    ...(["water", "wood", "iron"] as const).flatMap((k) => (o[k] === "Normal" ? [] : RESOURCE_WORDS[k][o[k]])),
+    o.islands ? "ilhas" : o.ocean && "oceano em volta",
+  ].filter(Boolean).join(", ");
+
+  /** Opções avançadas dos mapas aleatórios. */
+  function mapOptions(): HTMLElement {
+    const { options } = game.setup;
+    const level = (label: string, key: "water" | "wood" | "iron", names: [string, string, string]) => {
+      const at = LEVELS.indexOf(options[key]);
+      return stepper(label, names[at], (by) => void (options[key] = LEVELS[cycle(at, by, LEVELS.length)]));
+    };
+    const toggle = (label: string, key: "ocean" | "islands", note: string, disabled = false) =>
+      act(`${label}: ${options[key] ? "sim" : "não"}`, change(() => (options[key] = !options[key])), { active: options[key], note, disabled });
+    return h("div.options", {},
+      level("Água", "water", ["Pouca", "Normal", "Muita"]),
+      level("Madeira", "wood", ["Escassa", "Normal", "Abundante"]),
+      level("Ferro", "iron", ["Escasso", "Normal", "Abundante"]),
+      h("div.pair", {},
+        toggle("Ilhas", "islands", "Cada império na sua"),
+        toggle("Oceano em volta", "ocean", options.islands ? "As ilhas já têm" : "Cerca todo o mapa", options.islands)),
+    );
+  }
+
+  function battlefield(chosen: number[]): HTMLElement {
+    const { setup, data, mapTab: tab } = game;
+    const saved: SavedMap = { ...setup, opponents: chosen.length - 1 };
+    const isSaved = game.isSaved(saved);
+    const tabs: [MapTab, string][] = [["preset", "Pré-definidos"], ["random", "Aleatórios"], ["saved", "Salvos"]];
+    const chooseMap = (preset: boolean) => data.maps.filter((m) => Boolean(m.preset) === preset).map((m) =>
+      act(m.label, change(() => (setup.map = m.id)), { active: m.id === setup.map }));
+    const savedList = game.savedMaps.map((m) => h("div.saved", {},
+      act(data.maps.find((d) => d.id === m.map)?.label ?? m.map, change(() => useMap(m)), { active: mapKey(m) === mapKey(setup), note: describe(m) }),
+      Object.assign(act("×", () => game.toggleSavedMap(m)), { ariaLabel: `Tirar ${describe(m)} dos salvos`, title: "Tirar dos salvos" })));
+    const list = tab === "saved" ? savedList : chooseMap(tab === "preset");
     return h("section", {},
         h("h2", {}, "O campo de batalha"),
-        h("div.chart", {},
-          h("figure", {}, mapChart()),
-          h("div.maps", {}, ...data.maps.map((m) =>
-            act(m.label, change(() => (setup.map = m.id)), { active: m.id === setup.map }))),
-        ),
+        h("div.tabs", {}, ...tabs.map(([id, label]) => act(label, change(() => openTab(id)), { active: id === tab }))),
+        tab === "saved" && !savedList.length
+          ? h("p.note.empty", {}, "Nenhum mapa salvo ainda. Gostou de um mapa aleatório? Salve-o aqui, na aba Aleatórios, ou na pausa da partida.")
+          : h("div.chart", {}, h("figure", {}, mapChart(chosen)), h(`div.maps${tab === "saved" ? ".many" : ""}`, {}, ...list)),
         h("p.note", {}, data.maps.find((m) => m.id === setup.map)!.summary),
-        h("div.sizes", {}, ...data.mapSizes.map((s) =>
+        tab !== "saved" && h("div.sizes", {}, ...data.mapSizes.map((s) =>
           act(s.label, change(() => (setup.size = s.id)), { active: s.id === setup.size, note: `${s.tiles} × ${s.tiles}` }))),
-        act("Sortear outro terreno", change(() => (setup.seed = 1 + Math.floor(Math.random() * 99_999))),
-          { note: `Semente ${setup.seed}` }),
+        tab === "preset" && h("p.note", {}, "Sempre o mesmo mapa: as capitais, as matas e as montanhas ficam nos mesmos lugares."),
+        tab === "random" && h("div.pair", {},
+          act("Sortear outro", change(() => (setup.seed = 1 + Math.floor(Math.random() * 99_999))), { note: `Semente ${setup.seed}` }),
+          act(isSaved ? "Mapa salvo" : "Salvar mapa", () => game.toggleSavedMap(saved), { active: isSaved, note: isSaved ? "Tirar dos salvos" : "Para jogar nele de novo" })),
+        tab === "random" && act(`Opções avançadas ${game.advanced ? "▴" : "▾"}`, change(() => (game.advanced = !game.advanced))),
+        tab === "random" && game.advanced && mapOptions(),
     );
   }
 
   function newMatch(): HTMLElement {
     const { setup, data } = game;
     const difficulty = data.difficulties.findIndex((d) => d.id === setup.ai);
+    game.settleRivals();
+    const chosen = sides(game.opponents);
     return h("div.card.paper.playbill", {},
       h("header", {}, h("h1", {}, "Nova Partida")),
       h("section", {},
         h("h2", {}, "Os impérios"),
-        ...empires("Rival"),
+        ...empires("Rival", chosen, opponents()),
         stepper("Dificuldade", data.difficulties[difficulty].label, (by) => {
           setup.ai = data.difficulties[cycle(difficulty, by, data.difficulties.length)].id;
         }),
@@ -252,7 +363,7 @@ export function createMenu(game: Game, ui: HTMLElement) {
         game.hasSave && act("Carregar partida salva", () => game.load(), { hotkey: "F9" }),
         back(),
       ),
-      battlefield(),
+      battlefield(chosen),
     );
   }
 
@@ -285,18 +396,20 @@ export function createMenu(game: Game, ui: HTMLElement) {
       value: game.joinAddress, spellcheck: false, ariaLabel: "Endereço do anfitrião",
       oninput: () => void (game.joinAddress = address.value.trim()),
     });
+    game.settleRivals(1);
+    const chosen = sides(1);
     return h("div.card.paper.playbill", {},
       h("header", {}, h("h1", {}, "Jogar em Rede")),
       h("section", {},
         h("h2", {}, "Criar uma partida"),
-        ...empires("Oponente"),
+        ...empires("Oponente", chosen),
         act("Hospedar", () => game.hostMatch(), { primary: true }),
         h("h2", {}, "Entrar numa partida"),
         h("p.note", {}, "Quem hospeda escolhe os impérios e o mapa. Informe o endereço dele."),
         h("div.net", {}, address, act("Conectar", () => game.joinMatch(), { primary: true })),
         back(),
       ),
-      battlefield(),
+      battlefield(chosen),
     );
   }
 
@@ -349,6 +462,17 @@ export function createMenu(game: Game, ui: HTMLElement) {
       back(),
     );
 
+  const about = () =>
+    h("div.card.paper.about", {},
+      h("h1", {}, "Sobre"),
+      h("p", {}, "Rise of Empires é uma produção da"),
+      h("img", { src: studio, alt: "United Gamers of America" }),
+      h("h2", {}, "Programação"),
+      h("ul", {}, ...PROGRAMMERS.map((name) => h("li", {}, name))),
+      h("p.note", {}, `Código aberto, sob a licença MIT, em ${REPOSITORY}`),
+      back(),
+    );
+
   const lobby = () =>
     h("div.card.paper", {},
       h("h1", {}, "Multiplayer 1v1"),
@@ -362,11 +486,16 @@ export function createMenu(game: Game, ui: HTMLElement) {
       h("h1", {}, "Jogo pausado"),
       h("p", {}, `Tick ${game.snap.tick}, checksum ${game.checksum()}`),
       act("Continuar partida", () => game.setMode("playing"), { primary: true }),
-      act("Salvar partida", () => game.save(), { hotkey: "F5" }),
-      game.hasSave && act("Carregar partida salva", () => game.load(), { hotkey: "F9" }),
+      ...(game.lesson ? [act("Recomeçar a lição", () => game.startLesson(game.lesson!.id))] : [
+        act("Salvar partida", () => game.save(), { hotkey: "F5" }),
+        game.hasSave && act("Carregar partida salva", () => game.load(), { hotkey: "F9" }),
+      ]),
       musicSwitch(),
+      game.playedMap && act(game.isSaved(game.playedMap) ? "Mapa salvo" : "Salvar este mapa", () => game.toggleSavedMap(game.playedMap!), {
+        active: game.isSaved(game.playedMap), note: "Para jogar nele de novo, em Nova Partida",
+      }),
       act("Opções", () => game.openPage("options")),
-      act("Voltar ao menu principal", () => game.returnToMenu()),
+      act(game.lesson ? "Voltar às lições" : "Voltar ao menu principal", () => game.returnToMenu()),
       quit && act("Sair do jogo", quit),
     );
 
@@ -437,7 +566,7 @@ export function createMenu(game: Game, ui: HTMLElement) {
       backdrop.show(overVideo);
       root.classList.toggle("over-video", overVideo);
       if (root.hidden) return void root.replaceChildren();
-      const pages = { main: mainMenu, match: newMatch, conquest, net: network, options, install: installSteps };
+      const pages = { main: mainMenu, tutorial, match: newMatch, conquest, net: network, options, install: installSteps, about };
       const screens = { menu: pages[game.menuPage], lobby, paused: game.menuPage === "options" ? options : pause, campaign };
       // Redesenhar não pode tirar o foco de quem navega pelo teclado; numa tela nova, ele vai ao primeiro botão.
       const controls = () => root.querySelectorAll<HTMLElement>("button, select, input");

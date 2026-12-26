@@ -23,6 +23,7 @@ import { mongolia } from "./mongolia";
 import { otomanos } from "./otomanos";
 import { academy, forum, grandLibrary, supremeTemple } from "./principals";
 import { roma } from "./roma";
+import { tradingPost } from "./sites";
 import { vikings } from "./vikings";
 import { buildWonder } from "./wonders";
 
@@ -68,6 +69,7 @@ export function buildBuildingMesh(look: BuildingLook): THREE.BufferGeometry {
       case "forum": forum(c, style, look.nation); break;
       case "supreme_temple": supremeTemple(c, style, look.nation); break;
       case "grand_library": grandLibrary(c, style, look.nation); break;
+      case "trading_post": tradingPost(c, style); break;
       case "academy": academy(c, style, look.nation); break;
       default: {
         const plan = WORK_PLANS[kind];

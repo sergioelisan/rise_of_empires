@@ -43,11 +43,11 @@
   .selection, .actions, .drawer, .menu { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
   .card { margin: calc(12px + var(--top)) calc(12px + var(--right)) calc(12px + var(--bottom)) calc(12px + var(--left)); }
   .card { width: min(470px, 100% - 24px - var(--left) - var(--right)); }
-  .playbill { width: min(960px, 100% - 24px - var(--left) - var(--right)); }
+  .playbill, .tutorial { width: min(960px, 100% - 24px - var(--left) - var(--right)); }
   .card ol { margin: 0; padding-left: 1.3em; display: grid; gap: 7px; font-size: 16px; }
   .card button, .stepper button { min-height: 44px; }
   .stepper { grid-template-columns: 1fr 44px minmax(120px, 150px) 44px; }
-  .stepper select { height: 44px; }
+  :is(.stepper, .rivals) select { height: 44px; }
   .volume input { height: 40px; }
   .volume input::-webkit-slider-thumb { width: 28px; height: 28px; margin-top: -11px; }
   .title { padding: calc(4vh + var(--top)) calc(20px + var(--right)) calc(14px + var(--bottom)) calc(20px + var(--left)); }
@@ -76,7 +76,7 @@
   /* Salvar está no menu de pausa. */
   .hud-top .buttons button:nth-child(3) { display: none; }
 
-  .atlas .buttons, .rival { display: none; }
+  .atlas .buttons, .rival, .atlas .crests { display: none; }
   .hud-bottom { padding-top: 5px; padding-left: calc(var(--atlas) + 16px + var(--left)); gap: 6px; }
   .selection { flex: 0 0 158px; border-width: 7px; border-image-width: 7px; }
   .selection h2 { font-size: 13.5px; }
@@ -127,6 +127,12 @@
   .tip p { font-size: 13px; line-height: 1.2; }
   .report { width: 270px; max-height: calc(100% - 60px - var(--top)); overflow-y: auto; pointer-events: auto; font-size: 14px; }
 
+  .lesson { top: calc(50px + var(--top)); left: calc(54px + var(--left)); width: 300px; border-width: 9px; border-image-width: 9px; padding: 0 2px; gap: 2px; }
+  .lesson > small { font-size: 11.5px; }
+  .lesson > strong { font-size: 15px; }
+  .lesson > p { font-size: 13px; line-height: 1.2; }
+  .lesson .buttons button { min-height: 36px; }
+
   .title { gap: 12px; }
   .title h1 { font-size: 46px; }
   .title h1 img { height: 96px; }
@@ -134,18 +140,20 @@
   .title footer { font-size: 12px; }
   .card { padding: 6px 8px 8px; }
   .card h1 { font-size: 24px; padding-bottom: 5px; }
-  .playbill { gap: 10px 22px; }
+  .playbill, .tutorial { gap: 10px 22px; }
 }
 
 /* Deitado: o nome do jogo de um lado, os botões do outro */
 @media (pointer: coarse) and (max-height: 540px) and (min-width: 560px) {
   /* A barra de gestos do iPhone é fina: meia margem basta, e a altura faz falta ao mapa. */
   :root { --bottom: calc(env(safe-area-inset-bottom, 0px) / 2); }
-  .title { grid-template: "name nav" 1fr "credits credits" auto / 1fr 1fr; align-items: center; min-height: calc(100% + 60px); padding-top: 8px; }
+  .title { grid-template: "name nav" 1fr "credits credits" auto / 1fr 1fr; align-items: center; align-self: start; min-height: calc(100% + 60px); padding-top: 8px; }
   .title h1 { grid-area: name; grid-template-columns: auto; justify-items: center; gap: 0; font-size: 38px; }
   .title h1 img { height: 120px; }
   .title nav { grid-area: nav; width: min(340px, 100%); gap: 7px; }
   .title footer { grid-area: credits; }
+  .about { gap: 6px; }
+  .about img { width: 180px; margin: 0 auto; }
 }
 
 /* Em pé: os recursos em uma linha só deles, e a seleção acima das ordens */
@@ -163,6 +171,9 @@
   .groups { right: calc(72px + var(--right)); bottom: calc(var(--footer) + var(--bottom) + 14px); flex-flow: row-reverse wrap; justify-content: start; max-width: 130px; }
   .cities, .studies, .studies.aside { top: calc(92px + var(--top)); }
   .cities { height: calc(100% - 480px - var(--top)); }
+  .lesson { top: calc(92px + var(--top)); left: calc(54px + var(--left)); width: calc(100% - 62px - var(--left) - var(--right)); }
+  /* A fila de pesquisas fica no mesmo lugar: durante uma lição, ela aparece só na construção. */
+  .ui:has(> .lesson:not([hidden])) > .studies { display: none; }
   .drawer, .groups:not(:empty) ~ .drawer { top: calc(90px + var(--top)); max-height: calc(100% - 100px - var(--top) - var(--bottom)); }
   .toast { top: calc(92px + var(--top)); max-width: 92vw; width: max-content; }
   .messages { top: calc(96px + var(--top)); width: 92vw; }
@@ -171,6 +182,6 @@
   .title h1 img { height: 150px; }
   .stepper { grid-template-columns: 1fr 44px minmax(110px, 140px) 44px; font-size: 15px; }
   .playbill section + section::before { display: none; }
-  .chart { grid-template-columns: 1fr 150px; }
+  .chart { grid-template-columns: 1fr 150px; align-items: start; }
   .report { max-width: calc(100% - 16px); }
 }

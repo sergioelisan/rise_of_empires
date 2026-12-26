@@ -8,7 +8,7 @@ import { playerColors } from "./terrain";
 import type { Building } from "./types";
 
 /** Bandeira do ponto de encontro, na origem e com o pano para +X. */
-function buildFlag(primary: Rgb, accent: Rgb): THREE.BufferGeometry {
+export function buildFlag(primary: Rgb, accent: Rgb): THREE.BufferGeometry {
   const b = new Builder();
   b.cylinder(0, 0, 0, 0.2, 0.06, [0.3, 0.28, 0.25], 8, 0.15);
   b.cylinder(0, 0.05, 0, 0.035, 1.5, WOOD, 7, 0.026);

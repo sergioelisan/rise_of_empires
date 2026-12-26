@@ -19,9 +19,11 @@ import "@fontsource/playfair-display-sc/latin-900.css";
 import "@fontsource/unifrakturcook/latin-700.css";
 import "./style.css";
 import "./touch.css";
+import { createSites } from "./sites";
 import { createTerrain } from "./terrain";
 import { touchScreen } from "./touch";
 import { createTouchBar } from "./touchbar";
+import { createTutor } from "./tutor";
 import { createUnits } from "./units";
 import { createWaypoints } from "./waypoints";
 
@@ -96,6 +98,7 @@ function mount(game: Game): () => void {
   const audio = createAudio(game);
   const music = createMusic(game, signal, audio.context);
   const buildings = createBuildings(game, scene);
+  const sites = createSites(game, scene);
   const input = createInput(game, scene, view.camera, canvas, ui, signal, buildings.pick, view);
   const terrain = createTerrain(game, scene, view.camera, renderer);
   const units = createUnits(game, scene);
@@ -104,6 +107,7 @@ function mount(game: Game): () => void {
   const labels = createLabels(game, view.camera, canvas, ui);
   const hud = createHud(game, ui, minimap.canvas, input.selectIdleCitizen);
   const touchBar = createTouchBar(game, ui, input);
+  const tutor = createTutor(game, scene, ui);
   const menu = createMenu(game, ui);
 
   /** Pixels desenhados por ponto da tela. No celular, cai se a placa de vídeo não der conta. */
@@ -171,6 +175,7 @@ function mount(game: Game): () => void {
     input.update(dt);
     terrain.update();
     buildings.update();
+    sites.update();
     units.update(dt, now / 1000);
     waypoints.update();
     aimSun();
@@ -180,6 +185,7 @@ function mount(game: Game): () => void {
     minimap.update(dt);
     hud.update();
     touchBar.update();
+    tutor.update(now / 1000);
     menu.update();
     // Os menus cobrem o mapa inteiro: basta um quadro por mundo, que deixa os shaders prontos para a partida.
     if (game.mode === "playing" || drawnWorld !== game.worldId) renderer.render(scene, view.camera);
