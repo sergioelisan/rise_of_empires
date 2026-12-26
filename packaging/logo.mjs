@@ -3,6 +3,8 @@
 //   web/src/logo.svg                 emblema do menu, com todos os detalhes
 //   packaging/rise-of-empires.svg    ícone do sistema, com menos traços e letras maiores
 //   web/electron/icon.png            o mesmo ícone para a janela e a aba
+//   packaging/icon.png               o mesmo, grande, para os instaladores de Windows, macOS e AppImage
+//   android/…/icon_foreground.png    o mesmo, para o ícone adaptável do Android
 
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -234,4 +236,8 @@ function logo({ detailed }) {
 
 writeFileSync(at("web/src/logo.svg"), logo({ detailed: true }));
 writeFileSync(at("packaging/rise-of-empires.svg"), logo({ detailed: false }));
-execFileSync("inkscape", [at("packaging/rise-of-empires.svg"), "-w", "256", "-h", "256", "-o", at("web/electron/icon.png")], { stdio: "ignore" });
+const png = (size, path) =>
+  execFileSync("inkscape", [at("packaging/rise-of-empires.svg"), "-w", size, "-h", size, "-o", at(path)].map(String), { stdio: "ignore" });
+png(256, "web/electron/icon.png");
+png(1024, "packaging/icon.png");
+png(432, "android/app/src/main/res/drawable-nodpi/icon_foreground.png");

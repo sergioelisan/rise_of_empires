@@ -9,9 +9,9 @@ const { pathToFileURL } = require("node:url");
 
 const DIST = path.join(__dirname, "../dist");
 const SCREENSHOT = process.env.ROE_SCREENSHOT;
-const saveDir = path.join(
-  process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local/share"), "rise-of-empires/saves",
-);
+const saveDir = process.platform === "linux"
+  ? path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local/share"), "rise-of-empires/saves")
+  : path.join(app.getPath("userData"), "saves");
 
 protocol.registerSchemesAsPrivileged([
   { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true } },

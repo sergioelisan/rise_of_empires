@@ -52,7 +52,7 @@ npm install
 npm run app        # janela do Electron com hot reload
 npm run dev        # o mesmo no navegador, em http://localhost:5173 (sem multiplayer)
 npm start          # build de produção na janela do Electron
-npm run package    # gera web/release/rise-of-empires_<versão>_amd64.deb
+npm run package    # instaladores de Linux e Windows (ver "Instaladores")
 ```
 
 Com o jogo aberto, salve qualquer arquivo e a partida continua de onde estava:
@@ -91,6 +91,29 @@ cargo test -p roeSim -p roeWasm    # simulação e ponte, em Rust nativo
 cd web && npm test                 # checksums do WebAssembly iguais aos nativos
 cd web && npm run typecheck
 ```
+
+## Instaladores
+
+Prontos em [Releases](https://github.com/sergioelisan/rise_of_empires/releases): `.exe` (Windows), `.dmg` (macOS), `.deb` e `.AppImage` (Linux) e `.apk` (Android 8 ou mais novo). Os de Windows e macOS não têm certificado pago, então o sistema avisa na primeira abertura.
+
+Para gerar os de uma versão nova, mude `version` em `web/package.json` e, dentro de `web`:
+
+```bash
+npm install                # leva a versão ao package-lock.json
+npm run package            # .deb, .AppImage e .exe (no Linux, o .exe precisa do Wine)
+npm run package:android    # .apk (precisa do Android SDK e de Java)
+npm run package:mac        # .dmg, só num Mac
+```
+
+Tudo sai em `web/release`. Sem um Mac, o workflow `.github/workflows/installers.yml` faz o `.dmg` no GitHub, depois da release criada:
+
+```bash
+gh release create v0.4.0 --draft web/release/rise-of-empires[-_]0.4.0*.{deb,AppImage,exe,apk}
+gh workflow run installers.yml -f tag=v0.4.0
+```
+
+- **Android:** o projeto em `android/` põe o jogo de `web/dist` num WebView, sem usar a internet. O botão Voltar vale como `Esc`.
+- **Chave do APK:** fica fora do repositório, em `~/.config/rise-of-empires/` (ou onde `ROE_ANDROID_SIGNING` apontar). Sem a mesma chave, o Android não aceita uma versão nova por cima da instalada. Sem chave nenhuma, o APK sai sem assinatura.
 
 ## Celular e tablet
 
@@ -168,6 +191,7 @@ cd web && npm run publish:phone # compila e publica em https://sergioelisan.gith
 - `crates/sim` (`roeSim`) — núcleo 100% determinístico (sem `f32`/`f64`, sem iteração de `HashMap`), guiado exclusivamente por `Command`s com `checksum()` para validação de determinismo e save/load bit-a-bit.
 - `crates/wasm` (`roeWasm`) — ponte WebAssembly: recebe `Command`s e pedidos em JSON, devolve o estado para desenhar e conduz o lockstep sem saber de rede.
 - `web/src` — cliente TypeScript. `game.ts` guarda o estado e fala com a simulação; `terrain`, `mountains`, `units` e `buildings` desenham; `architecture/` modela as construções (um arquivo por civilização, `parts.ts` e `fortress.ts` com o que várias delas dividem, `common.ts` com as construções de trabalho, `centers.ts` com os três tamanhos do Centro Urbano, `principals.ts` com as principais e `wonders.ts` com as maravilhas); `army/` modela as unidades (`nations.ts` define os trajes por civilização e era; `gear.ts`, os elmos, escudos e armas; `emblems.ts`, os emblemas e as proas; `mounts.ts` e `machines.ts`, montarias, cerco, navios e aeronaves); `mood.ts` mede o clima da partida e `music.ts` toca a música dele; `intro`, `input`, `hud`, `menu` e `minimap` são a interface; `lessons.ts` tem os textos e objetivos do tutorial, `tutor.ts` o painel da lição, e `crates/sim/src/tutorial.rs` monta as partidas; `touch.ts` (gestos e botões), `touchbar.ts`, `touch.css` e `install.ts` só agem em telas de toque. O fundo do menu é `menu-battle.webm`, um trecho de batalha gravado no jogo e já desfocado no arquivo.
+- `android` — o APK: o jogo de `web/dist` num WebView.
 - `web/electron` — janela, saves em disco e conexão TCP do multiplayer.
 - `data/` — definições de unidades, construções, tecnologias, eras, civilizações e maravilhas em RON.
 

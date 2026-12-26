@@ -61,7 +61,8 @@ export function bindHotkeys(game: Game, signal: AbortSignal): void {
         }
         break;
       case "Escape":
-        onEscape(game);
+        // No Android, o botão Voltar vira Esc, e só sai do jogo se ninguém aproveitar a tecla.
+        if (onEscape(game)) e.preventDefault();
         break;
       case "KeyM":
         game.toggleMute();
@@ -95,9 +96,10 @@ export function bindHotkeys(game: Game, signal: AbortSignal): void {
   }, { signal });
 }
 
-function onEscape(game: Game): void {
+/** Volta um passo; `false` se não havia para onde. */
+function onEscape(game: Game): boolean {
   if (game.mode === "menu") {
-    if (game.menuPage === "main") return;
+    if (game.menuPage === "main") return false;
     game.openPage("main");
   } else if (game.mode === "lobby") game.cancelLobby();
   else if (game.mode === "campaign") game.setMode("menu");
@@ -106,13 +108,14 @@ function onEscape(game: Game): void {
   else if (game.placing || game.commandMode !== "default") {
     game.placing = null;
     game.commandMode = "default";
-    return;
+    return true;
   } else if (game.selectedUnits.length || game.selectedBuilding !== null || game.site) {
     game.selectedUnits = [];
     game.selectedBuilding = game.selectedSite = null;
-    return;
+    return true;
   } else game.setMode("paused");
   game.playSound("click");
+  return true;
 }
 
 export function createInput(

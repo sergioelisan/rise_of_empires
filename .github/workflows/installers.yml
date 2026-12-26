@@ -1,0 +1,74 @@
+# Compila o instalador de macOS, que não sai no Linux, e abre de verdade os de macOS e Windows.
+# Antes, crie a release (pode ser rascunho) com os instaladores de Linux, Windows e Android. Depois:
+#   gh workflow run installers.yml -f tag=v0.4.0
+name: Instaladores
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release que recebe os arquivos
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  TAG: ${{ inputs.tag }}
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: rustup target add wasm32-unknown-unknown
+      - run: npm ci
+        working-directory: web
+      - run: npm run package:mac
+        working-directory: web
+      - name: Abrir o jogo a partir do .dmg
+        run: |
+          hdiutil attach web/release/*-macos-arm64.dmg -mountpoint /tmp/dmg
+          cp -R "/tmp/dmg/Rise of Empires.app" /tmp/
+          codesign --verify --deep --strict "/tmp/Rise of Empires.app"
+          ROE_QUICKSTART=1 ROE_SCREENSHOT=$PWD/macos.png "/tmp/Rise of Empires.app/Contents/MacOS/Rise of Empires" &
+          for _ in $(seq 60); do [ -s macos.png ] && break; sleep 2; done
+          test -s macos.png
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: |
+            macos.png
+            web/release/*.dmg
+      - run: gh release upload "$TAG" web/release/*.dmg --clobber
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - run: gh release download $env:TAG --repo ${{ github.repository }} --pattern "*-setup.exe"
+      - name: Instalar e abrir o jogo
+        run: |
+          $setup = Get-Item *-setup.exe
+          Start-Process $setup -ArgumentList "/S" -Wait
+          $game = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter "Rise of Empires.exe" | Select-Object -First 1
+          $env:ROE_QUICKSTART = "1"
+          $env:ROE_SCREENSHOT = "$PWD\windows.png"
+          Start-Process $game.FullName
+          foreach ($i in 1..60) { if (Test-Path windows.png) { break }; Start-Sleep 2 }
+          Start-Sleep 2
+          if (!(Test-Path windows.png)) { throw "o jogo não abriu" }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: windows.png
