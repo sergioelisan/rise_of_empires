@@ -9,7 +9,7 @@ const PAPER: Rgb = [0.8, 0.68, 0.44];
 const LACQUER: Rgb = [0.5, 0.045, 0.03];
 
 /** Estante aberta voltada para +Z, com fileiras de rolos de ponta. */
-function shelves({ b, primary, accent }: Ctx, x: number, y: number, z: number, w: number, h: number, frame: Rgb): void {
+export function shelves({ b, primary, accent }: Ctx, x: number, y: number, z: number, w: number, h: number, frame: Rgb): void {
   b.box(x, y, z, w, h, 0.05, DARK);
   const rows = Math.max(2, Math.round(h / 0.12));
   const columns = Math.max(2, Math.round(w / 0.075));
@@ -25,7 +25,7 @@ function shelves({ b, primary, accent }: Ctx, x: number, y: number, z: number, w
 }
 
 /** Livro aberto sobre um pedestal. */
-function openBook(b: Builder, x: number, z: number, stone: Rgb, cover: Rgb): void {
+export function openBook(b: Builder, x: number, z: number, stone: Rgb, cover: Rgb): void {
   b.masonry(x, 0, z, 0.2, 0.2, 0.2, stone);
   b.box(x, 0.2, z, 0.25, 0.03, 0.25, tint(stone, 1.15));
   for (const s of [-1, 1]) {
@@ -218,4 +218,10 @@ function china(c: Ctx, style: Style): void {
   style.flag(c, 0.78, 0.82, 1.0);
 }
 
-export const LIBRARIES: Record<string, (c: Ctx, style: Style) => void> = { roma, grecia, egito, persia, china };
+const LIBRARIES: Record<string, (c: Ctx, style: Style) => void> = { roma, grecia, egito, persia, china };
+
+/** A biblioteca do povo: a do próprio estilo ou uma das cinco daqui. */
+export function archive(c: Ctx, style: Style, nation: string): void {
+  if (style.archive) style.archive(c);
+  else (LIBRARIES[nation] ?? LIBRARIES.roma)(c, style);
+}

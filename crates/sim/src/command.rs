@@ -24,7 +24,7 @@ pub enum Command {
     SpawnTypedUnit { owner: PlayerId, kind: String, pos: Vec2Fx },
     /// Movimento simples de uma unidade (compatível com testes da fase 0/1).
     MoveUnit { unit: UnitId, target: Vec2Fx },
-    /// Movimento em grupo com formação e pathfinding por flow field.
+    /// Movimento em grupo. A formação só vale com um General entre as unidades; sem ele, vão soltas.
     MoveUnits {
         owner: PlayerId,
         units: Vec<UnitId>,
@@ -51,7 +51,10 @@ pub enum Command {
         builders: Vec<UnitId>,
         target: BuildingId,
     },
-    /// Põe a ordem no fim da fila de tarefas dos cidadãos, em vez de trocar a atual. Uma construção
+    /// Manda unidades militares explorarem sozinhas o que ainda não foi visto do mapa ou, com
+    /// `start: false`, pararem onde estão. Qualquer outra ordem também encerra a exploração.
+    Explore { owner: PlayerId, units: Vec<UnitId>, start: bool },
+    /// Põe a ordem no fim da fila de tarefas das unidades, em vez de trocar a atual. Uma construção
     /// é fundada e paga na hora; só a obra espera a vez.
     Queue { command: Box<Command> },
     /// Adiciona uma unidade à fila de treino de uma construção.
@@ -61,12 +64,30 @@ pub enum Command {
     CancelTraining { owner: PlayerId, building: BuildingId, index: usize, unitKind: String },
     /// Começa a demolir uma construção própria ou, com `start: false`, cancela a demolição em curso.
     Demolish { owner: PlayerId, building: BuildingId, start: bool },
+    /// Mata na hora unidades próprias, sem devolver o custo.
+    Disband { owner: PlayerId, units: Vec<UnitId> },
+    /// Põe de novo em funcionamento uma construção principal que veio desativada de uma conquista. Só se
+    /// o império não tiver outra igual, e pela metade do custo dela.
+    Reactivate { owner: PlayerId, building: BuildingId },
     /// Define (ou remove, com `None`) para onde vão as unidades treinadas numa construção.
+    /// Substitui o ponto automático, se houver um.
     SetRallyPoint { owner: PlayerId, building: BuildingId, target: Option<Vec2Fx> },
+    /// Liga (ou desliga, com `None`) o ponto de encontro automático de um Centro Urbano: cada cidadão
+    /// treinado vai ocupar uma vaga livre nas construções do tipo `kind`. Substitui o ponto manual.
+    SetAutoRally { owner: PlayerId, building: BuildingId, kind: Option<String> },
     /// Põe uma tecnologia na fila de pesquisa de uma Biblioteca.
     ResearchTech { owner: PlayerId, building: BuildingId, techId: String },
+    /// Tira uma pesquisa ou era da fila, mesmo já em andamento, e devolve o que foi pago. As pesquisas
+    /// da mesma fila que dependem dela saem junto. `id` basta: nada entra duas vezes na fila.
+    CancelResearch { owner: PlayerId, building: BuildingId, id: String },
     /// Avança o império para a próxima era histórica.
     AdvanceAge { owner: PlayerId, building: BuildingId },
-    /// Altera a formação de um grupo de unidades.
+    /// Põe as tropas de `units` sob o comando dos Generais que estão entre elas. O grupo anterior de
+    /// cada um desses Generais é desfeito. Não muda as ordens de ninguém.
+    AssignCommand { owner: PlayerId, units: Vec<UnitId> },
+    /// Altera a formação de um grupo com General e o rearranja. Sem um, não faz nada.
     SetFormation { owner: PlayerId, units: Vec<UnitId>, formation: FormationKind },
+    /// Põe carruagens de comércio de volta na rota ou, com `target`, em outra, até esse mercado. Cada
+    /// mercado só tem uma por destino. Qualquer ordem de marcha as tira da rota.
+    Trade { owner: PlayerId, units: Vec<UnitId>, target: Option<BuildingId> },
 }

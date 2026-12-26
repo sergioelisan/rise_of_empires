@@ -131,9 +131,11 @@ app.whenReady().then(async () => {
     width: 1280,
     height: 720,
     title: "Rise of Empires",
+    icon: path.join(__dirname, "icon.png"),
     useContentSize: true,
     autoHideMenuBar: true,
-    backgroundColor: "#1c2938",
+    // Branca como a abertura do jogo, para não piscar outra cor antes dela.
+    backgroundColor: "#ffffff",
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       // Minimizar não pode parar a partida do oponente.

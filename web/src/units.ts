@@ -28,6 +28,9 @@ export function unitHeights(game: Game, unit: Unit, x: number, z: number): [numb
   return [unit.domain === "Air" ? ground + 3.4 : ground, ground];
 }
 
+/** Montarias com torre no lombo: a barra de vida sobe para não cortar quem vai em cima. */
+const TALL = new Set(["war_elephant", "ballista_elephant"]);
+
 const studyOf = ({ work }: Unit) => (work === "Teaching" || work === "Learning" ? work : undefined);
 
 /** Pose procedural: marcha, trabalho, ataque, ondas e voo. */
@@ -125,7 +128,10 @@ export function createUnits(game: Game, scene: THREE.Scene) {
   const chipShape = new THREE.BoxGeometry(0.07, 0.07, 0.07);
   const shotShape = new THREE.SphereGeometry(0.08, 10, 8);
   const selectMaterial = basic("#29eb57", 0.9);
+  const troopMaterial = basic("#f0c24a", 0.85);
   const attritionMaterial = basic("#f22e29", 0.85);
+  const oreShape = new THREE.DodecahedronGeometry(0.15);
+  const oreMaterial = new THREE.MeshStandardMaterial({ color: "#7d4a36", roughness: 0.85, flatShading: true });
   const logMaterial = new THREE.MeshStandardMaterial({ color: "#6b401f", roughness: 0.92 });
   const barBackMaterial = basic("#1f1f24");
   const barMaterial = basic("#33db52");
@@ -212,18 +218,24 @@ export function createUnits(game: Game, scene: THREE.Scene) {
       view.body.position.set(x, y + p.lift, z);
       view.body.rotation.set(p.sway, yaw + p.yaw, -p.tilt);
 
-      view.ring.visible = visible && isSelected;
+      // Em dourado, as tropas do General selecionado.
+      const led = !isSelected && unit.commander !== null && selected.has(unit.commander);
+      view.ring.visible = visible && (isSelected || led);
+      view.ring.material = led ? troopMaterial : selectMaterial;
       view.ring.position.set(x, ground + 0.08, z);
       view.ring.scale.setScalar(land ? 1 : 1.65);
       view.attrition.visible = visible && unit.attrition;
       view.attrition.position.set(x, ground + 0.07, z);
 
-      view.log.visible = visible && unit.carrying;
+      const ore = unit.carrying === "ore";
+      view.log.geometry = ore ? oreShape : logShape;
+      view.log.material = ore ? oreMaterial : logMaterial;
+      view.log.visible = visible && unit.carrying !== null;
       view.log.position.set(x + Math.cos(yaw) * 0.22, y + 0.56, z - Math.sin(yaw) * 0.22);
       view.log.rotation.y = yaw + Math.PI / 2;
 
       view.bar.visible = view.barBack.visible = visible && (isSelected || unit.hp < unit.maxHp);
-      const barY = y + (land ? 1.45 : 1.95);
+      const barY = y + (land && !TALL.has(unit.kind) ? 1.45 : 1.95);
       view.barBack.position.set(x, barY, z);
       view.bar.position.set(x, barY + 0.03, z);
       view.bar.scale.set(Math.min(1, Math.max(0.05, unit.hp / Math.max(1, unit.maxHp))), 1.05, 1.05);

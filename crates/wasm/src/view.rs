@@ -1,8 +1,8 @@
 //! Conversão do estado da simulação para o cliente. Floats aparecem só aqui, na saída.
 
 use roeSim::{
-    AiDifficulty, BuildingId, CampaignState, Command, FogState, Fx, GameData, MapGrid, MapKind, MapSize, PlayerId,
-    SimWorld, TerrainType, UnitOrder, capitalAnchors,
+    AiDifficulty, BuildingId, CampaignState, Command, FogState, Fx, GameData, MapGrid, MapKind, MapSize, MarketTrade, PlayerId,
+    ResourceKind, SimWorld, TerrainType, Unit, UnitOrder, capitalAnchors,
 };
 use serde_json::{Value, json};
 
@@ -19,6 +19,7 @@ pub fn gameData(data: &GameData) -> Value {
         "techs": data.techs,
         "nations": data.nations,
         "wonders": data.wonders,
+        "leaders": data.leaders,
         "difficulties": ai.map(|d| json!({ "id": d, "label": d.label() })),
         "maps": MapKind::ALL.map(|m| json!({ "id": m, "label": m.label(), "summary": m.summary() })),
         "mapSizes": MapSize::ALL.map(|s| json!({ "id": s, "label": s.label(), "tiles": s.tiles() })),
@@ -34,10 +35,21 @@ fn orderLabel(order: &UnitOrder) -> &'static str {
         UnitOrder::Gather { .. } => "Coletando",
         UnitOrder::Build(_) => "Construindo",
         UnitOrder::Repair(_) => "Reformando",
+        UnitOrder::Trade => "Em rota de comércio",
     }
 }
 
-/// Id do ícone que representa uma tarefa na fila de um cidadão.
+/// O que o trabalhador leva nas costas até a madeireira ou a mina.
+fn cargo(u: &Unit) -> Option<&'static str> {
+    match u.order {
+        UnitOrder::Gather { resource, .. } if u.returningToDropoff => {
+            Some(if resource == ResourceKind::Metal { "ore" } else { "log" })
+        }
+        _ => None,
+    }
+}
+
+/// Id do ícone que representa uma tarefa na fila de uma unidade.
 fn taskIcon(w: &SimWorld, task: &Command) -> String {
     let id = match task {
         Command::RepairBuilding { target, .. } => w.building(*target).map_or("build", |b| b.kind.as_str()),
@@ -50,6 +62,26 @@ fn taskIcon(w: &SimWorld, task: &Command) -> String {
         _ => "move",
     };
     id.into()
+}
+
+/// Pontos clicados por onde a unidade ainda vai passar, se ela tiver um caminho enfileirado.
+fn waypoints(u: &Unit) -> Vec<[f64; 2]> {
+    let current = u.waypoint.filter(|_| {
+        matches!(u.order, UnitOrder::Move { .. }) && (u.waypointQueued || !u.tasks.is_empty())
+    });
+    let queued = u.tasks.iter().filter_map(|t| match t {
+        Command::MoveUnits { target, .. } => Some(*target),
+        _ => None,
+    });
+    current.into_iter().chain(queued).map(|p| [f(p.x), f(p.y)]).collect()
+}
+
+/// Rota de uma carruagem de comércio.
+fn route(w: &SimWorld, u: &Unit) -> Value {
+    u.route.map_or(Value::Null, |r| json!({
+        "home": r.home, "target": r.target, "returning": r.returning,
+        "trading": u.order == UnitOrder::Trade, "active": w.isTrading(u),
+    }))
 }
 
 pub fn snapshot(w: &SimWorld) -> Value {
@@ -78,6 +110,7 @@ pub fn snapshot(w: &SimWorld) -> Value {
             "id": u.id,
             "owner": u.owner,
             "kind": u.kind,
+            "name": u.name,
             "class": u.class,
             "domain": u.domain,
             "x": f(u.pos.x), "y": f(u.pos.y),
@@ -87,12 +120,18 @@ pub fn snapshot(w: &SimWorld) -> Value {
             "lunging": u.attackCooldownMax > 0
                 && u.attackCooldown > u.attackCooldownMax.saturating_sub(5),
             "tier": u.eraTier,
-            "order": orderLabel(&u.order),
-            "idle": u.order == UnitOrder::Idle,
+            "order": if u.exploring { "Explorando" } else { orderLabel(&u.order) },
+            "idle": u.order == UnitOrder::Idle && !u.exploring,
+            "exploring": u.exploring,
             "tasks": u.tasks.iter().map(|t| taskIcon(w, t)).collect::<Vec<_>>(),
-            "attrition": u.inEnemyTerritory,
+            "waypoints": waypoints(u),
+            "attrition": u.inEnemyTerritory && !u.supplied,
+            "supplied": u.supplied,
+            "commander": u.commander,
+            "commanded": u.officer.is_some(),
             "work": u.workAnim,
-            "carrying": u.returningToDropoff,
+            "carrying": cargo(u),
+            "route": route(w, u),
         })).collect::<Vec<_>>(),
         "buildings": w.buildings.iter().map(|b| json!({
             "id": b.id,
@@ -105,8 +144,9 @@ pub fn snapshot(w: &SimWorld) -> Value {
             "hp": b.hp, "maxHp": b.maxHp,
             "progress": b.buildProgress, "required": b.buildRequired,
             "complete": b.isComplete(),
+            "disabled": b.disabled,
             "slots": b.workerSlots,
-            "efficiency": w.efficiencyPct(b.owner, &b.kind, b.centerTile()),
+            "efficiency": w.marketEfficiencyPct(b.id).unwrap_or_else(|| w.efficiencyPct(b.owner, &b.kind, b.centerTile())),
             "workers": if b.workerSlots > 0 { w.buildingAssignedWorkers(b.id) } else { 0 },
             "queue": b.trainQueue.iter().map(|t| json!({
                 "kind": t.unitKind, "left": t.remainingTicks, "total": t.totalTicks,
@@ -117,12 +157,15 @@ pub fn snapshot(w: &SimWorld) -> Value {
             "demolition": b.demolition.map(|d| json!({
                 "kind": "demolish", "left": d.remainingTicks, "total": d.totalTicks,
             })),
-            "rally": b.rallyPoint.map(|p| [f(p.x), f(p.y)]),
+            // No automático, a construção que o próximo cidadão vai ocupar.
+            "rally": b.rallyPoint.or_else(|| w.autoRallyTarget(b).map(|t| t.centerPos())).map(|p| [f(p.x), f(p.y)]),
+            "autoRally": b.autoRally,
             "city": b.cityId,
         })).collect::<Vec<_>>(),
         "cities": w.cities.iter().map(|c| json!({
             "id": c.id, "owner": c.owner, "name": c.name, "tile": c.centerTile,
-            "building": c.buildingId, "capital": SimWorld::isCapital(c), "range": w.cityRange(c),
+            "building": c.buildingId, "capital": w.isCapital(c), "range": w.cityRange(c),
+            "size": c.size, "kinds": w.cityKinds(c),
         })).collect::<Vec<_>>(),
         "combat": w.combatEvents.iter().map(|e| json!({
             "tick": e.tick,
@@ -134,14 +177,73 @@ pub fn snapshot(w: &SimWorld) -> Value {
     })
 }
 
-/// `library` é a Biblioteca selecionada: as permissões de pesquisa valem para a fila dela.
+/// Rotas de um mercado. Os ganhos por minuto não incluem o bônus do império.
+fn trade(t: &MarketTrade) -> Value {
+    json!({
+        "market": t.market, "city": t.city, "owned": t.owned, "active": t.active,
+        "efficiency": t.efficiency, "income": f64::from(t.income) / 100.0,
+        "destinations": t.destinations.iter().map(|d| json!({
+            "market": d.market, "city": d.city, "wagon": d.wagon, "state": d.state, "income": f64::from(d.income) / 100.0,
+        })).collect::<Vec<_>>(),
+    })
+}
+
+/// Vagas, suporte e limite de cada recurso. Os ganhos por minuto não incluem o bônus do império.
+fn production(w: &SimWorld, player: PlayerId) -> Value {
+    let perMin = |hundredths: i32| f64::from(hundredths) / 100.0;
+    let all = w.productionSources(player);
+    ResourceKind::ALL
+        .iter()
+        .filter_map(|&kind| Some((kind, w.production(player, kind, &all)?)))
+        .map(|(kind, p)| (format!("{kind:?}").to_lowercase(), json!({
+            "producers": w.producers(player, kind).iter().map(|s| json!({
+                "building": s.building, "city": s.city, "slots": s.slots, "workers": s.workers,
+            })).collect::<Vec<_>>(),
+            "supports": p.supports.iter().map(|s| json!({
+                "building": s.building, "city": s.city, "pct": s.pct, "cap": s.cap, "gain": perMin(s.gain),
+            })).collect::<Vec<_>>(),
+            "principals": p.principals.iter().map(|x| json!({
+                "building": x.building, "pct": x.pct, "cap": x.cap,
+            })).collect::<Vec<_>>(),
+            "bonusPct": p.bonusPct,
+            "passive": p.passive,
+            "trade": p.trade.iter().map(trade).collect::<Vec<_>>(),
+            "cap": p.cap,
+            "generalCap": p.generalCap,
+            "extraCap": p.extraCap,
+            "capTechPct": p.capTechPct,
+            "beyond": p.beyond,
+            "uncapped": p.uncapped,
+            "total": p.total,
+        })))
+        .collect::<serde_json::Map<_, _>>()
+        .into()
+}
+
+/// `library` é a construção selecionada: as permissões de pesquisa valem para a fila dela.
 pub fn hud(w: &SimWorld, player: PlayerId, library: Option<BuildingId>) -> Value {
     json!({
         "ageCost": w.effectiveAgeCost(player),
+        "production": production(w, player),
+        // Só com um mercado em funcionamento selecionado.
+        "trade": library.and_then(|b| w.marketTrade(b)).map(|t| trade(&t)),
+        "command": w.data.units.iter().filter_map(|u| {
+            Some((u.id.clone(), json!(w.player(player)?.commandAura(&w.data, &u.id)?)))
+        }).collect::<serde_json::Map<_, _>>(),
+        "unitLimits": w.data.units.iter().filter_map(|u| {
+            let limit = w.unitLimitFor(player, &u.id)?;
+            Some((u.id.clone(), json!({ "owned": w.unitCountOfKind(player, &u.id), "limit": limit })))
+        }).collect::<serde_json::Map<_, _>>(),
+        // Só com uma construção principal desativada na seleção.
+        "reactivation": library.and_then(|b| Some(json!({
+            "cost": w.reactivationCost(b)?, "can": w.canReactivate(player, b),
+        }))),
         "canAdvance": library.is_some_and(|b| w.canAdvanceAge(player, b)),
         "buildings": w.data.buildings.iter().map(|b| (b.id.clone(), json!({
             "owned": w.buildingCountOfKind(player, &b.id),
             "limit": w.buildingLimitFor(player, &b.id),
+            // Cheias, as cidades não aceitam mais nenhuma, mesmo que a soma dos limites sobre.
+            "full": w.empireQuota(player, &b.id).is_some_and(|(_, room)| !room),
         }))).collect::<serde_json::Map<_, _>>(),
         "techs": w.data.techs.iter().map(|t| (t.id.clone(), json!({
             "can": library.is_some_and(|b| w.canResearchTech(player, b, &t.id)),
@@ -152,6 +254,11 @@ pub fn hud(w: &SimWorld, player: PlayerId, library: Option<BuildingId>) -> Value
             "cost": w.effectiveBuildingCost(player, "wonder", Some(&x.id)),
         }))).collect::<serde_json::Map<_, _>>(),
     })
+}
+
+/// A cidade a que uma construção pertenceria em `center`, quantas do tipo ela tem e quantas sustenta.
+pub fn quota(w: &SimWorld, player: PlayerId, kind: &str, center: (u32, u32)) -> Value {
+    w.quotaAt(player, kind, center).map_or(Value::Null, |(city, q)| json!({ "city": city, "owned": q.owned, "limit": q.limit }))
 }
 
 pub fn campaign(c: &CampaignState) -> Value {
@@ -203,23 +310,19 @@ pub fn mapPreview(map: &MapGrid) -> Value {
 }
 
 pub fn grid(w: &SimWorld, kind: u32, player: PlayerId) -> Vec<u8> {
-    let (width, height) = (w.map.width, w.map.height);
-    let tiles = move || (0..height).flat_map(move |y| (0..width).map(move |x| (x, y)));
     match kind {
-        0 => (0..=height)
-            .flat_map(|y| (0..=width).map(move |x| (x, y)))
-            .flat_map(|(x, y)| w.map.vertexHeight(x, y).to_num::<f32>().to_le_bytes())
-            .collect(),
-        1 => tiles()
-            .map(|(x, y)| w.map.tile(x, y).map_or(2, terrainCode))
-            .collect(),
-        2 => tiles().map(|(x, y)| w.territory.ownerAtTile(x, y).map_or(255, |p| p.0)).collect(),
-        _ => tiles()
-            .map(|(x, y)| match w.fogAtTile(player, x, y) {
-                FogState::Unexplored => 0,
-                FogState::Explored => 1,
-                FogState::Visible => 2,
-            })
-            .collect(),
+        0 => w.map.heights().iter().flat_map(|h| h.to_num::<f32>().to_le_bytes()).collect(),
+        1 => w.map.tiles().iter().map(|&tile| terrainCode(tile)).collect(),
+        2 => w.territory.owners().iter().map(|owner| owner.map_or(255, |p| p.0)).collect(),
+        _ => w.player(player).map_or(Vec::new(), |p| {
+            p.fog
+                .iter()
+                .map(|state| match state {
+                    FogState::Unexplored => 0,
+                    FogState::Explored => 1,
+                    FogState::Visible => 2,
+                })
+                .collect()
+        }),
     }
 }

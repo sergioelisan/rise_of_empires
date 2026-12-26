@@ -42,6 +42,9 @@ const DRAWINGS: Record<string, string> = {
   attack:
     path("M4 3l12 12-1.500 1.500L3 5z", "#d5dadd") + path("M20 3 8 15l1.500 1.500L21 5z", "#d5dadd") +
     path("M13.500 18 18 13.500M10.500 18 6 13.500", "none", 1.8) + path("M16 16l4.500 4.500M8 16l-4.500 4.500", "none", 2.4),
+  explore:
+    path("M2.500 9.500 14 4.500l2.500 5.500L5 15z", BRASS) + path("M14 4.500l5.500-2.500 3 7-6 1z", "#e6bd62") +
+    path("M10.500 13 6.500 21.500M11.500 12.500V21.500M12.500 12 17.500 21.500", "none", 1.500) + hatch("M6 8l2.300 5.300M10 6.300l2.300 5.300"),
   build:
     path("M9.500 8.500 4 18.500c-.600 1.200 1.400 2.400 2.200 1.200l5.800-9.700z", WOOD) +
     path("M7 5.500 13 3l7 4.500-1.500 3-3-1.500-3 1.500z", STEEL),
@@ -51,6 +54,15 @@ const DRAWINGS: Record<string, string> = {
   repair:
     path("M15.500 3a5 5 0 0 0-4.500 7L3.500 17.500a2 2 0 0 0 3 3L14 13a5 5 0 0 0 6.800-5.500l-3 2.500-3-.800-.800-3z", STEEL) +
     circle(5.2, 18.8, 0.7, PAPER),
+
+  // Botões das telas de toque
+  marquee:
+    `<path d="M4 4h16v16H4z" fill="${PAPER}" stroke-width="1.600" stroke-dasharray="3 2.200"/>` + circle(9, 10, 2, BRICK) + circle(15, 14, 2, BRICK),
+  queue:
+    path("M3 5h11v3.500H3zM3 10.300h11v3.500H3zM3 15.600h11v3.500H3z", BRASS) + path("M18.500 8v9M14.500 12.500h8", "none", 2),
+  cancel: `<path d="M5.500 5.500l13 13M18.500 5.500l-13 13" stroke="${BRICK}" stroke-width="3.600"/>`,
+  confirm: `<path d="M4 12.500l5.500 6L20.500 5.500" stroke="#2f7a3a" stroke-width="3.800"/>`,
+
   box: [5, 12, 19].map((x) => [5, 12, 19].map((y) => circle(x, y, 2, BRICK)).join("")).join(""),
   line: [4, 9.3, 14.6, 20].map((x) => circle(x, 9, 2, BRICK) + circle(x, 15, 2, BRICK)).join(""),
   wedge: ([[12, 4], [8.5, 10], [15.5, 10], [5, 16], [12, 16], [19, 16]] as const).map(([x, y]) => circle(x, y, 2, BRICK)).join(""),
@@ -97,6 +109,76 @@ const DRAWINGS: Record<string, string> = {
   food_4: // Semeadeira
     path("M4 5h15l-2.500 6.500h-10z", WOOD) + circle(6.500, 16, 3.500, BRASS) + circle(16.500, 16, 3.500, BRASS) + path("M10 11.500v5M13 11.500v5", "none", 1.500) + path("M19 5l3-2.500", "none", 2) +
     [9, 11.500, 14].map((x) => circle(x, 20, 0.900, PAPER)).join("") + path("M6 5c1-2 10-2 11 0z", BRASS),
+
+  // Fé, pesquisada no Templo
+  faith:
+    path("M12 2l2 6.500 6.500-2-4.500 5.500 4.500 5.500-6.500-2-2 6.500-2-6.500-6.500 2 4.500-5.500-4.500-5.500 6.500 2z", BRASS) + circle(12, 12, 3, PAPER),
+  faith_1: // Culto aos Deuses
+    path("M5 13h14l-2 3.500h-3v2.500h3V21.500H7V19h3v-2.500H7z", STONE) + path("M12 13c-4-1-4-5-1.500-7 0 1.500 1 2 1.500 1.500C13 6 12.500 4 11.500 2c4 1.500 7 8.500.500 11z", "#f0852a") + path("M12 12.500c-1.500-1-1.300-2.800 0-4 1.300 1.200 1.500 3 0 4z", "#e6bd62", 0.700),
+  faith_2: // Sacerdócio
+    circle(10, 6, 2.800, SKIN) + path("M7 5c0-4 6-4 6 0z", "#6b3a86") + path("M4.500 21.500 7 10c1.500-1.500 4.500-1.500 6 0l2.500 11.500z", PAPER) + path("M8.800 9.500h2.400v12H8.800z", "#6b3a86") + path("M19 21.500V7", "none", 1.800) + circle(19, 4.500, 2.500, BRASS),
+  faith_3: // Peregrinação
+    path("M2 21.500c4-1 3-4 7-5s2-4 6-5 2-3 4-4", "none", 3) + path("M15 7l4-4.500L23 7z", PAPER) + path("M16 7h6v3.500h-6z", STONE) + path("M5 15V5", "none", 1.600) + path("M5 5.500c3-2 4 1.500 7 0v5c-3 1.500-4-2-7 0z", "#6b3a86"),
+  faith_4: // Guerra Santa
+    path("M12 2l8.500 3v7c0 5-4 8.500-8.500 10-4.500-1.500-8.500-5-8.500-10V5z", "#6b3a86") + path("M12 5.500l1.400 4.100 4.300-1.200-2.900 3.500 2.900 3.500-4.300-1.200L12 18.300l-1.400-4.100-4.300 1.200 2.900-3.500-2.900-3.500 4.300 1.200z", BRASS),
+
+  // Comando, pesquisado no Castelo
+  command:
+    path("M5.500 22V2", "none", 1.800) + path("M5.500 3h12l-2.500 3.500 2.500 3.500h-12z", BRICK) + [10, 14.500, 19].map((x) => circle(x, 14.500, 1.500, SKIN) + path(`M${x - 2} 21.500c0-6 4-6 4 0z`, BRASS)).join(""),
+  command_1: // Estandartes de Guerra
+    path("M5 22V2.500M19 22V2.500", "none", 1.600) + path("M5 3.500h6.500v10L8.200 11 5 13.500z", BRICK) + path("M19 3.500h-6.500v10l3.300-2.500 3.200 2.500z", NAVY) + circle(8.200, 7, 1.500, BRASS) + circle(15.800, 7, 1.500, BRASS),
+  command_2: // Cadeia de Comando
+    path("M12 8v4M12 12H5v3M12 12h7v3M12 12v3", "none", 1.500) + path("M12 1.500l1.600 2.200 2.600.800-1.600 2.200v2.500L12 8.300l-2.600.900V6.700L7.800 4.500l2.600-.800z", BRASS) + [5, 12, 19].map((x) => path(`M${x - 2.500} 15h5v3.500l-2.500 3-2.500-3z`, BRICK)).join(""),
+  command_3: // Estado-Maior
+    path("M2 12h20l-2 6.500H4z", WOOD) + path("M4 18.500V22M20 18.500V22", "none", 1.800) + path("M4.500 8.500h15l1.500 5H3z", PAPER) + path("M6 12c3-3 5 1 8-1.500", BRICK, 1.300) + path("M16 11.500V3.500M9 11V5", "none", 1.200) + path("M16 3.500l4 1.500-4 1.500zM9 5l3.500 1.200L9 7.500z", BRICK),
+
+  // Melhorias de tropas, pesquisadas nas construções militares
+  inf_1: // Escudos Reforçados
+    circle(12, 12, 9.800, STEEL) + circle(12, 12, 7.300, BRICK) + path("M12 4.700v14.600M4.700 12h14.600", BRASS, 1.800) + circle(12, 12, 2.800, BRASS) +
+    [[5.200, 5.200], [18.800, 5.200], [5.200, 18.800], [18.800, 18.800]].map(([x, y]) => circle(x, y, 0.700, PAPER)).join(""),
+  inf_2: // Lâminas Temperadas
+    path("M12 22c-6 0-8-4-6.500-8 1 1.500 2 2 3 1.500C7 11 9 8 12 6c3 2 5 5 3.500 9.500 1 .500 2 0 3-1.500 1.500 4-.500 8-6.500 8z", "#f0852a") +
+    path("M10.500 15.500V4L12 1l1.500 3v11.500z", "#d5dadd") + path("M8 15.500h8", "none", 2) + path("M12 16v4", "none", 2.200) + circle(12, 21, 1.200, BRASS),
+  inf_3: // Cota de Malha
+    path("M8 3 3 6l1.500 6L7 11v10.500h10V11l2.500 1L21 6l-5-3c-1 3-7 3-8 0z", STEEL) +
+    [9, 12, 15].map((x) => [10, 13, 16, 19].map((y) => circle(x, y, 1.200, PAPER)).join("")).join("") + path("M7 21.500h10", BRASS, 1.800),
+  inf_4: // Baioneta
+    path("M2 18.500 5.500 22l4-5 7.500-7.500-2.500-2.500L7 14.500z", WOOD) + path("M8 15.500 17.500 6", "none", 1.800) + path("M16 6 22.500 1.500 18 8z", "#d5dadd") + path("M9 17.500c1 1.500 2.500 1 2.500-1", "none", 1.200) + circle(14.500, 9.500, 1, BRASS),
+  arc_1: // Flechas Emplumadas
+    path("M5 19 19 5", "none", 1.800) + path("M15.500 4 22 2l-2 6.500z", STEEL) + path("M8 16V11.500L3.500 16v4.500zM8 16h4.500L8 20.500H3.500z", BRICK) + hatch("M4.500 17.500 7 14M6.500 19.500 10 17"),
+  arc_2: // Gibão Acolchoado
+    path("M8.500 2.500 4 5v16.500h16V5l-4.500-2.500L12 6z", "#8aa65a") + path("M12 6v15.500", "none", 1.200) + hatch("M4 10l8 5M4 15l8 5M20 10l-8 5M20 15l-8 5M4 14l8-5M4 19l8-5M20 14l-8-5M20 19l-8-5") + circle(12, 11, 0.800, BRASS) + circle(12, 16, 0.800, BRASS),
+  arc_3: // Pontas Perfurantes
+    path("M12 1.500 17.500 13 12 11l-5.500 2z", STEEL) + path("M12 1.500V11", "none", 0.700) + path("M10.800 11.500h2.400V22h-2.400z", WOOD) + path("M2.500 17h5.500M16 17h5.500", STONE, 3) + path("M9.500 14h5", BRASS, 1.800),
+  arc_4: // Cano Raiado
+    circle(12, 12, 10, STEEL) + circle(12, 12, 6.500, INK) + path("M12 5.500c3 2 3 4 1 6M18.500 12c-2 3-4 3-6 1M12 18.500c-3-2-3-4-1-6M5.500 12c2-3 4-3 6-1", "none", 1.300) +
+    `<path d="M12 5.500c3 2 3 4 1 6M18.500 12c-2 3-4 3-6 1M12 18.500c-3-2-3-4-1-6M5.500 12c2-3 4-3 6-1" stroke="${BRASS}" stroke-width="1.2"/>`,
+  cav_1: // Sela com Arção
+    path("M3 6c1.500-3 4-3 4.500 0 2 3 6.500 3 9 0 1-3 4-3 4.500 0 0 5-3 8-9 8s-9-3-9-8z", WOOD) + path("M8 13.500h8l-1.500 4h-5z", BRICK) + path("M12 17.500v1.500", "none", 1.500) + path("M9.500 22c0-4 5-4 5 0z", STEEL),
+  cav_2: // Barda de Escamas
+    path("M4 3h16l-1.500 16-6.500 3-6.500-3z", STEEL) + [7, 11, 15].map((y) => path(`M5 ${y}c0 3 3.500 3 3.500 0 0 3 3.500 3 3.500 0 0 3 3.500 3 3.500 0 0 3 3.500 3 3.500 0`, "#c3ccd2")).join("") + path("M4 3h16v2.500H4z", BRASS),
+  cav_3: // Lança de Justa
+    path("M2 22 8 16", "none", 3) + path("M7 14.500 22 2 9.500 17z", PAPER) + path("M10.500 11.700l2.300 2.300M14 8.700l1.700 1.800", BRICK, 1.800) + path("M5 13.500 10.500 19c1.500-2 1-4-.700-4.800S6.500 12.500 5 13.500z", BRASS),
+  cav_4: // Couraça de Aço
+    path("M7.500 2.500 4 5.500 5.500 11 4.500 17c3 4 12 4 15 0l-1-6L20 5.500l-3.500-3C15 6 9 6 7.500 2.500z", "#c3ccd2") + path("M12 5.500v14.500", "none", 1) + path("M5.500 11c3 3 10 3 13 0", "none", 1) + path("M4.500 17c3 4 12 4 15 0v2.500c-3 3.500-12 3.500-15 0z", BRASS),
+  sie_1: // Cordas de Torção
+    path("M3 3h18v4H3zM3 17h18v4H3z", WOOD) + path("M8 7c0 4 8 6 8 10M12 7v10M16 7c0 4-8 6-8 10", "none", 3) + `<path d="M8 7c0 4 8 6 8 10M12 7v10M16 7c0 4-8 6-8 10" stroke="${BRASS}" stroke-width="1.6"/>` + circle(5, 5, 0.900, STEEL) + circle(19, 5, 0.900, STEEL),
+  sie_2: // Contrapeso
+    path("M2 4 21 9.500", "none", 2.200) + path("M8 21.500 13 7l5 14.500M4 21.500h18", "none", 1.800) + path("M16.500 10.500h7l-1 6h-5z", STONE) + hatch("M18 12.500h4M18 14.500h4") + circle(13, 7.200, 1.500, BRASS) + path("M2 4v5", "none", 1) + circle(2.500, 10, 1.800, STONE),
+  sie_3: // Carreta Blindada
+    path("M2 16 5 5h14l3 11z", STEEL) + path("M4.200 8h15.600M3.200 12h17.600", "none", 0.900) + path("M10 16V9.500h4V16z", INK) + [6.500, 17.500].map((x) => circle(x, 18.500, 3.500, WOOD) + circle(x, 18.500, 1, BRASS)).join(""),
+  nav_1: // Casco Calafetado
+    path("M2 7h20c0 8-4 13-10 13S2 15 2 7z", WOOD) + path("M2.500 10.500h19M4 14h16M7 17.500h10", INK, 1.800) + path("M12 7V3.500", "none", 2.400) + path("M8.500 1.500h7v3h-7z", STEEL),
+  nav_2: // Esporão de Bronze
+    path("M10 3c3 5 3 10 0 17H2V3z", WOOD) + hatch("M2 8h9M2 12.500h10M2 17h9") + path("M10.500 9.500 23 13l-12.500 4c1-2.500 1-5 0-7.500z", BRASS) + path("M11.500 13.200H20", "none", 0.900) + circle(6.500, 6, 1.600, PAPER) + circle(6.500, 6, 0.600, INK),
+  nav_3: // Casco Reforçado
+    path("M2 6h20c0 9-4 14.500-10 14.500S2 15 2 6z", WOOD) + path("M12 6v14.500M7 6c0 6 1 10 3 14M17 6c0 6-1 10-3 14", STEEL, 2.200) + path("M1.500 4.500h21v3h-21z", STEEL) + [5, 9.500, 14.500, 19].map((x) => circle(x, 6, 0.600, INK)).join(""),
+  nav_4: // Bateria de Canhões
+    path("M2 3h20v18H2z", WOOD) + hatch("M2 9h20M2 15h20") + [6.500, 14.500].map((y) => [7, 17].map((x) => path(`M${x - 3.500} ${y - 2.500}h7v6h-7z`, INK) + circle(x, y + 0.500, 2, STEEL) + circle(x, y + 0.500, 0.900, INK)).join("")).join(""),
+  air_1: // Tela Encerada
+    path("M4 3h13v16H4z", PAPER) + path("M4 19c0 3 4 3 4 0h13c0 3-1.500 3-3 3H6.500C5 22 4 21 4 19z", BRASS) + hatch("M7 3v16M10.500 3v16M14 3v16M4 7h13M4 11h13M4 15h13") + path("M19.500 4c2 3 3 4.500 3 6a3 3 0 0 1-6 0c0-1.500 1-3 3-6z", "#e6bd62"),
+  air_2: // Bombas Incendiárias
+    path("M9 6.500 7 2h10l-2 4.500z", STEEL) + path("M12 5c4 2 5 5 5 8 0 4-2.500 6-5 8-2.500-2-5-4-5-8 0-3 1-6 5-8z", "#4a4a50") + path("M7.300 11h9.400", BRICK, 2) + path("M3 22c-1.500-3 .500-4 .500-6 2 1.500 3 4 1.500 6zM19 22c-1.500-3 .500-4 .500-6 2 1.500 3 4 1.500 6z", "#f0852a"),
 
   // Técnicas da Serraria
   wood_1: // Machado de Bronze
@@ -174,6 +256,19 @@ const DRAWINGS: Record<string, string> = {
   siege:
     path("M2 18.500h18v2H2z", WOOD) + path("M6 18.500 11 9l5 9.500", "none", 1.8) + path("M20 12 4 4.500", "none", 2) +
     path("M17.500 11h5v5h-5z", STEEL) + circle(4, 4.500, 2, STONE) + circle(6, 20.500, 2, BRASS) + circle(16, 20.500, 2, BRASS),
+  general:
+    path("M5 21.500c0-5 2.500-7 7-7s7 2 7 7z", BRICK) + path("M9.500 14.800h5l-2.500 4z", BRASS) + path("M7.500 7.500h9V11c0 3-2 4.500-4.500 4.500S7.500 14 7.500 11z", SKIN) +
+    path("M6.800 9.500C6.800 5.500 9 4 12 4s5.200 1.500 5.200 5.500H15l-3 1.500-3-1.500z", BRASS) + path("M4.500 5C6 .500 18 .500 19.500 5c-4-1.800-11-1.800-15 0z", BRICK) + hatch("M8 2.800v1.300M10.500 2v1.500M13.500 2v1.500M16 2.800v1.300"),
+  emperor:
+    path("M4 22c0-5.500 3-7.500 8-7.500s8 2 8 7.500z", BRICK) + path("M8.500 15.500l3.500 4 3.500-4 1.500 1-5 5.500-5-5.500z", BRASS) + path("M7.500 8.500h9V11.500c0 2.800-2 4.300-4.500 4.300S7.500 14.300 7.500 11.500z", SKIN) +
+    path("M6 9.500 4.800 2l4 3.200L12 .800l3.200 4.400 4-3.200L18 9.500c-3.500-1.200-8.500-1.200-12 0z", BRASS) + circle(12, 6.300, 1.100, BRICK) + circle(8.300, 7, 0.800, NAVY) + circle(15.700, 7, 0.800, NAVY),
+  supply_wagon:
+    path("M3 15V9.500C3 5 6 3 10 3s7 2 7 6.500V15z", PAPER) + hatch("M6.500 4.200V15M10 3v12M13.500 4.200V15") + path("M2 15h16v2.500H2z", WOOD) +
+    path("M18 16.500h5", "none", 1.800) + circle(6, 18.500, 3, BRASS) + circle(14.500, 18.500, 3, BRASS) + circle(6, 18.500, 0.800, INK) + circle(14.500, 18.500, 0.800, INK),
+  trade_wagon:
+    path("M4 9 10.500 4 17 9z", BRICK) + path("M7 6.700 8.500 9M10.500 4v5M14 6.700 12.500 9", "none", 0.800) + path("M5 9v6M16 9v6", "none", 1.200) +
+    path("M6.500 15v-3.500c0-1.500 3-1.500 3 0V15z", BRICK) + `<ellipse cx="12.700" cy="12" rx="2.300" ry="1" fill="#e6bd62"/>` + path("M10.400 12v3h4.600v-3", BRASS) +
+    path("M3 15h15v2H3z", WOOD) + path("M18 16h5", "none", 1.800) + circle(10.500, 18, 4, PAPER) + path("M10.500 14v8M6.500 18h8", "none", 0.900) + circle(10.500, 18, 1, INK),
   galley:
     path("M2 14h17l3-3c0 6-3 8.500-6 8.500H7C4 19.500 2.500 17 2 14z", WOOD) + path("M11 14V2", "none", 1.5) +
     path("M5.500 3.500h11c1.500 3 1.500 5 0 8h-11c1.500-3 1.500-5 0-8z", PAPER) + path("M9 3.500h4c1.200 3 1.200 5 0 8H9c1.200-3 1.200-5 0-8z", BRICK) +
@@ -200,6 +295,34 @@ const DRAWINGS: Record<string, string> = {
   war_chariot:
     circle(8.5, 15.5, 6, PAPER) + path("M8.500 9.500v12M3.300 12.500l10.400 6M13.700 12.500l-10.400 6", "none", 1) + circle(8.5, 15.5, 1.5, BRASS) +
     path("M4 8h11l2-5h2l-2 9h-3.500a6 6 0 0 0-9.500-1z", BRASS) + path("M17 10.500l5.500 1", "none", 1.8),
+  berserker:
+    path("M12 22V8", "none", 2) + path("M12 3.500c-4-2.500-8-1-9.500 1 2 1 2.500 3 2 5.500 2-1.500 5-2 7.500-1z", STEEL) + path("M12 3.500c4-2.500 8-1 9.500 1-2 1-2.500 3-2 5.500-2-1.500-5-2-7.500-1z", STEEL) +
+    path("M10.500 2h3v8.500h-3z", WOOD) + path("M10.500 15h3M10.500 17.500h3", BRICK, 1.500),
+  numidian:
+    path("M7 22c0-6 1-8 3.500-10L7 13.500 4.500 11 10 5l1.500-3L14 4.500c5 1 7 6 7 10V22z", WOOD) + path("M14 4.500c4.500 1.500 6 6 7 10", "none", 1.600) + circle(11, 7.300, 0.700, INK) +
+    path("M1.500 19 21 1.500", "none", 1.500) + path("M22.500 .500 21.500 4 19 1.300z", STEEL) + path("M1.500 14 15 1.800", "none", 1.200),
+  war_elephant:
+    path("M3.500 21.500V13c0-4 3-6 8-6 4.500 0 7 2 7.500 5l1.500 6c.500 2 2 2 2 .500", "none", 1.400) + path("M3.500 21.500V13c0-4 3-6 8-6s7.500 2.500 7.500 7c0 2-1 3.500-2.500 4v3.500h-3.500v-4H7.500v4z", STONE) +
+    path("M13.500 9c2.500-1 4 .500 4 3s-1.500 4-3.500 3.500z", "#cfc8b8") + path("M17.500 16.500c1.500 1 3 1 4-.500", PAPER, 1.400) + path("M4.500 7.500h7.500V2.500H4.500z", BRICK) + path("M4 2.500h1.800v1.300h1.700V2.500h1.700v1.300h1.700V2.500h1.700", BRASS) + circle(16.500, 11, 0.700, INK),
+  samurai:
+    path("M5 11c0-5 3-7 7-7s7 2 7 7z", NAVY) + path("M3 14.500c1-2.500 2-3.500 3-3.500h12c1 0 2 1 3 3.500l-3 3H6z", BRICK) + path("M8 11h8v6c0 2-2 4-4 4s-4-2-4-4z", SKIN) + path("M8 15.500h8V18c0 2-2 3.500-4 3.500S8 20 8 18z", INK) +
+    path("M12 6.500C9 6 6.500 3.500 6 .500c-2.500 4 0 8 6 8.500 6-.500 8.500-4.500 6-8.500-.500 3-3 5.500-6 6z", BRASS) + hatch("M9.500 13h1.800M12.700 13h1.800"),
+  mangudai:
+    path("M6 22c0-6 1-8 3.500-10L6 13.500 3.500 11 9 5l1.500-3L13 4.500c5 1 7 6 7 10V22z", "#a87843") + path("M13 4.500c4.500 1.500 6 6 7 10", "none", 1.600) + circle(10, 7.300, 0.700, INK) +
+    path("M15 1c7.500 3 8 14 .500 18.500", "none", 1.900) + path("M15 1v18.500", "none", 0.700) + path("M5 10.500h17", "none", 1.300) + path("M21 8.500 23.500 10.500 21 12.500z", STEEL),
+  holkan:
+    path("M4 21 1.500 14M8 22l-1-7M12 22.500V15M16 22l1-7M20 21l2.500-7", "#3f8f4c", 1.800) + circle(12, 10, 8, BRASS) + circle(12, 10, 6.200, "#3f8f7a") + path("M12 4.500v11M6.500 10h11M8.200 6.200l7.600 7.600M15.800 6.200l-7.600 7.600", BRICK, 1.200) + circle(12, 10, 2.200, PAPER),
+  mandekalu:
+    path("M5 22c0-6 1-8 3.500-10L5 13.500 2.500 11 8 5l1.500-3L12 4.500c5 1 7 6 7 10V22z", WOOD) + path("M6 14.500c2-2 4-2.500 6.500-2L19 16v6H5.500z", BRASS) + path("M8 14v8M11 13v9M14 14v8M17 15.500V22M6 17.500h13", "none", 0.700) + circle(9, 7.300, 0.700, INK) +
+    path("M20.500 22V5", "none", 1.600) + path("M20.500 .500 22.500 5l-2 2-2-2z", STEEL),
+  janissary:
+    path("M5 22c0-5 2.500-7 7-7s7 2 7 7z", "#7a9a34") + path("M8 10h8v3c0 2.500-2 4-4 4s-4-1.500-4-4z", SKIN) + path("M7.300 10.500C6.500 5 8 1.500 12.500 1.500c4 0 6.500 1.500 6.500 5v8.500l-3-2V10.500z", PAPER) + path("M7.300 9h8.700v2H7.300z", BRASS) +
+    path("M9.500 9C8 6 8 3 9.500 .500", BRICK, 1.600) + path("M9 14.500c1.500-1 4.500-1 6 0", INK, 1.600),
+  longbowman:
+    path("M6 1c10 5 10 17 0 22", "none", 2.300) + path("M6 1v22", "none", 0.700) + path("M2.500 12H20", "none", 1.400) + path("M19 9.500 23.500 12 19 14.500z", STEEL) + path("M2.500 12 .800 9.800h3L6 12l-2.200 2.200h-3z", PAPER) + path("M12.300 10h2.400v4h-2.400z", BRICK),
+  ballista_elephant:
+    path("M3 21.500V14.500c0-3.500 3-5 8-5s8 2 8 6.500c0 1.500-1 2.500-2.500 3v2.500H13v-3H7v3z", STONE) + path("M18.500 14l1.500 4c.500 2 2.500 2 2.500 .500", "none", 1.500) + circle(16.500, 13, 0.700, INK) + path("M5.500 9.500h8v-2.500h-8z", BRICK) +
+    path("M3 5.500 19 2.500", "none", 1.800) + path("M12.500 0c3 1.500 3.500 5 1 7.500", "none", 1.900) + path("M12.500 0 5 5M13.500 7.500 5 5", "none", 0.700) + path("M18.500 .800 23 1.800l-3.800 2.800z", STEEL),
 
   // Edificações
   city_center:
@@ -230,6 +353,24 @@ const DRAWINGS: Record<string, string> = {
   stable:
     path("M6 21c0-5 1-7 3-9l-3 1.500L4 11l5-6 1.500-3L13 5c4 1 6 5 6 9v7z", WOOD) +
     path("M13 5c1.500 4 2 9 6 10") + circle(9.5, 8, 0.7, INK) + hatch("M9.500 18c0-2 1-4 3-5M13 19c0-2 .500-3 2-4"),
+  castle:
+    path("M2.500 21.500V7h1.500v1.500h1.500V7H7v5h2V4h1.700v1.500h2.600V4H15v8h2V7h1.500v1.500H20V7h1.500v14.500z", STONE) + path("M9.700 21.500V18a2.300 2.300 0 0 1 4.600 0v3.500z", INK) +
+    path("M12 4V.800l4.500 1.300L12 3.500", BRICK) + path("M11.200 8.500h1.600v2.500h-1.600z", INK) + hatch("M4 12h2M18 12h2M4 16h3M17 16h3M9.500 13.500h5"),
+  palace:
+    path("M1.500 21.500V12.500h5v9zM17.500 21.500V12.500h5v9z", STONE) + path("M1 12.500l3-2.500 3 2.500zM17 12.500l3-2.500 3 2.500z", BRICK) + path("M6 21.500V11h12v10.500z", PAPER) + path("M5 11l7-5 7 5z", BRASS) +
+    path("M10.500 21.500V17a1.500 1.500 0 0 1 3 0v4.500z", INK) + hatch("M8.200 12.500v9M15.800 12.500v9M3 15.500h2M19 15.500h2") + path("M9.500 5.200 8.800 1.200l1.900 1.400L12 .500l1.300 2.100 1.900-1.400-.700 4z", BRASS),
+  forum:
+    path("M1.500 21.500h21v-2h-21z", STONE) + path("M2.500 10h19v2.200h-19z", BRICK) + path("M3.500 12.200h2v7.300h-2zM8.300 12.200h2v7.300h-2zM13.700 12.200h2v7.300h-2zM18.500 12.200h2v7.300h-2z", PAPER) +
+    path("M2 10l3-3.500h14l3 3.500z", BRICK) + circle(12, 6, 4.700, BRASS) + circle(12, 6, 3, "#e6bd62") + path("M12 4.300v3.400", "none", 1.300),
+  grand_library:
+    path("M2 21.500V12h20v9.500z", PAPER) + path("M5 12a7 7 0 0 1 14 0z", NAVY) + path("M12 5V2", "none", 1.400) + path("M4 14h4.500v5.500H4zM15.500 14H20v5.500h-4.500z", WOOD) +
+    path("M5 14v5.500M6.300 14v5.500M7.500 14v5.500M16.500 14v5.500M17.800 14v5.500M19 14v5.500", BRASS, 0.800) + path("M12 16.500c-1-.800-2-1-3-.800v4c1-.200 2 0 3 .800 1-.800 2-1 3-.800v-4c-1-.200-2 0-3 .800z", "#fff8e2") + path("M12 16.500v4"),
+  supreme_temple:
+    path("M1 21.500h22v-2H1zM3 19.500h18v-2H3z", STONE) + path("M4.500 10h15v7.500h-15z", PAPER) + path("M6 10v7.500M9 10v7.500M15 10v7.500M18 10v7.500", "none", 1.400) + path("M10.800 17.500V13h2.400v4.500z", INK) +
+    path("M3 10l9-5.500 9 5.500z", "#8a5aa6") + circle(12, 8, 1.100, BRASS) + path("M12 4V.600M7.500 4.500 5.800 2M16.500 4.500 18.200 2", BRASS, 1.500),
+  academy:
+    path("M2 21.500V13h20v8.500z", BRICK) + path("M8.500 21.500V11h7v10.500z", PAPER) + path("M11 21.500V17h2v4.500z", INK) + hatch("M4 15.500v3M6 15.500v3M18 15.500v3M20 15.500v3") +
+    path("M2 6.500 12 2l10 4.500L12 11z", NAVY) + path("M6.500 8.600v3c2 2 9 2 11 0v-3L12 11z", NAVY) + path("M20.500 7.200v4.500", BRASS, 1.500) + circle(20.500, 12.300, 1, BRASS),
   siege_workshop:
     path("M4 15 17 5l3 3.500L8 18z", STEEL) + circle(9, 17, 4, WOOD) + circle(9, 17, 1.2, BRASS) +
     path("M9 13v8M5 17h8", "none", 0.7) + path("M13 18l8 3") + circle(19, 14.5, 1.8, INK),

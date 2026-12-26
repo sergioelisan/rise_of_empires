@@ -1,14 +1,18 @@
 // Armas de cerco, navios e aeronaves, com a construção e os símbolos de cada civilização.
 
 import { QUARTER, type Builder } from "../architecture/builder";
-import { BRONZE, crown, DARK, GOLD, IRON, wheel, WOOD } from "../architecture/kit";
+import { BRONZE, crown, DARK, GOLD, IRON, STRAW, wheel, WOOD } from "../architecture/kit";
 import { tint, v3, type Rgb } from "../lowpoly";
 import { HAIR, LEATHER, LINEN, polygon, RED, STEEL } from "./gear";
+import { CRESTS, type Crest } from "./emblems";
+import { horse } from "./mounts";
 import type { Army } from "./nations";
 
 type Player = { primary: Rgb; accent: Rgb };
 const TIMBER = tint(WOOD, 1.5);
 const ROCK: Rgb = [0.3, 0.28, 0.25];
+const CLAY: Rgb = [0.6, 0.27, 0.13];
+const hasCrest = (prow: Army["prow"]): prow is Crest => prow in CRESTS;
 
 function chassis(b: Builder, length: number, width: number, r = 0.15): void {
   for (const s of [-1, 1]) {
@@ -19,8 +23,9 @@ function chassis(b: Builder, length: number, width: number, r = 0.15): void {
 }
 
 /** Emblema da civilização sobre uma face voltada para +X. */
-function emblem(b: Builder, prow: Army["prow"], x: number, y: number, z: number, s: number, color: Rgb): void {
+export function emblem(b: Builder, prow: Army["prow"], x: number, y: number, z: number, s: number, color: Rgb): void {
   b.at(x, y, z, QUARTER, () => {
+    if (hasCrest(prow)) return CRESTS[prow].emblem(b, s, color);
     switch (prow) {
       case "ram": // águia
         b.box(0, -s * 0.4, 0, s * 0.22, s * 0.8, 0.02, color);
@@ -176,6 +181,82 @@ function ram(b: Builder, army: Army, { primary, accent }: Player): void {
   }
 }
 
+/** Carroça coberta puxada por uma parelha: toldo nas cores do império, sacas e barris. */
+export function supplyWagon(b: Builder, army: Army, age: number, player: Player, driver: (x: number, y: number) => void): void {
+  const { primary, accent } = player;
+  for (const s of [-1, 1]) b.at(0.62, 0, s * 0.16, 0, () => horse(b, army, Math.min(age, 1), player), 0.72);
+  b.at(-0.34, 0, 0, 0, () => {
+    for (const s of [-1, 1]) {
+      for (const [x, r] of [[-0.27, 0.2], [0.25, 0.16]]) wheel(b, x, r, s * 0.3, r, tint(WOOD, 1.2));
+      b.box(0, 0.3, s * 0.235, 0.86, 0.15, 0.03, tint(WOOD, 1.7));
+      b.box(0, 0.44, s * 0.24, 0.88, 0.03, 0.04, accent);
+    }
+    b.box(0, 0.25, 0, 0.88, 0.06, 0.48, TIMBER);
+    b.box(-0.43, 0.3, 0, 0.03, 0.15, 0.46, tint(WOOD, 1.5));
+    // Toldo de lona sobre arcos, com faixas da nação
+    const arc = 8;
+    for (let i = 0; i < 6; i++) {
+      const [x0, x1] = [-0.42 + i * 0.115, -0.42 + (i + 1) * 0.115];
+      for (let k = 0; k < arc; k++) {
+        const at = (x: number, t: number) => v3(x, 0.45 + Math.sin((t / arc) * Math.PI) * 0.4, Math.cos((t / arc) * Math.PI) * 0.25);
+        const color = tint(i === 1 || i === 4 ? primary : LINEN, k % 2 ? 0.95 : 1.05);
+        b.quad(at(x0, k), at(x1, k), at(x1, k + 1), at(x0, k + 1), color);
+        b.quad(at(x1, k), at(x0, k), at(x0, k + 1), at(x1, k + 1), tint(color, 0.6));
+      }
+    }
+    // Carga à vista atrás e na frente
+    b.addFacetedCrown(v3(-0.36, 0.5, 0.1), 0.1, 0.1, 0, tint(LEATHER, 2.4));
+    b.addFacetedCrown(v3(-0.36, 0.49, -0.1), 0.09, 0.09, 0, LINEN);
+    b.cylinder(0.2, 0.31, 0.12, 0.07, 0.2, tint(WOOD, 1.4), 8);
+    b.box(0.34, 0.42, 0, 0.12, 0.05, 0.4, tint(WOOD, 1.4));
+    driver(0.34, 0.2);
+  });
+  b.beam([0.08, 0.28, 0], [0.86, 0.42, 0], 0.036, tint(WOOD, 1.6));
+  b.beam([0.84, 0.46, -0.22], [0.84, 0.46, 0.22], 0.034, tint(WOOD, 1.4));
+}
+
+/** Carro de comércio: um animal só, duas rodas altas e as mercadorias à vista sob um toldo listrado. */
+export function tradeCart(b: Builder, army: Army, age: number, player: Player, driver: (x: number, y: number) => void): void {
+  const { primary, accent } = player;
+  b.at(0.6, 0, 0, 0, () => horse(b, army, Math.min(age, 1), player), 0.72);
+  for (const s of [-1, 1]) {
+    wheel(b, -0.36, 0.25, s * 0.31, 0.25, tint(accent, 0.8));
+    b.beam([0.02, 0.33, s * 0.15], [0.78, 0.4, s * 0.15], 0.03, tint(WOOD, 1.6));
+  }
+  b.at(-0.36, 0, 0, 0, () => {
+    b.box(0, 0.31, 0, 0.8, 0.05, 0.52, TIMBER);
+    for (const s of [-1, 1]) {
+      b.box(0, 0.36, s * 0.25, 0.8, 0.05, 0.025, primary);
+      for (const x of [-0.37, 0.16]) b.box(x, 0.36, s * 0.24, 0.028, 0.58, 0.028, tint(WOOD, 1.3));
+    }
+    // Toldo de duas águas, em listras das cores do império, com franja dourada
+    const stripes = 7;
+    for (let i = 0; i < stripes; i++) {
+      const [x0, x1] = [-0.43 + i * 0.094, -0.43 + (i + 1) * 0.094];
+      const color = i % 2 ? LINEN : primary;
+      for (const s of [-1, 1]) {
+        const [low, high] = [[x0, x1].map((x) => v3(x, 0.92, s * 0.31)), [x0, x1].map((x) => v3(x, 1.08, 0))];
+        b.quad(low[0], low[1], high[1], high[0], s > 0 ? color : tint(color, 0.9));
+        b.quad(low[1], low[0], high[0], high[1], tint(color, 0.6));
+        b.box((x0 + x1) / 2, 0.87, s * 0.31, 0.094, 0.05, 0.012, i % 2 ? accent : GOLD);
+      }
+    }
+    // Ânforas, fardos de tecido, um baú de moedas e especiarias
+    for (const [x, z] of [[-0.28, 0.13], [-0.28, -0.03], [-0.14, 0.14]]) {
+      b.cylinder(x, 0.36, z, 0.03, 0.05, CLAY, 7, 0.065);
+      b.cylinder(x, 0.41, z, 0.065, 0.13, CLAY, 7, 0.03);
+      b.cylinder(x, 0.54, z, 0.035, 0.03, tint(CLAY, 1.3), 7);
+    }
+    for (let i = 0; i < 3; i++) b.box(-0.24, 0.36 + i * 0.065, -0.17, 0.24, 0.06, 0.12, [accent, LINEN, primary][i]);
+    b.box(0.03, 0.36, 0.11, 0.17, 0.11, 0.17, tint(WOOD, 1.2));
+    b.box(0.03, 0.47, 0.11, 0.14, 0.035, 0.14, GOLD);
+    b.addFacetedCrown(v3(0.02, 0.41, -0.13), 0.09, 0.09, 0, STRAW);
+    b.box(0.3, 0.42, 0, 0.12, 0.05, 0.4, tint(WOOD, 1.4));
+    b.box(0.3, 0.36, 0, 0.06, 0.06, 0.3, tint(WOOD, 1.2));
+    driver(0.3, 0.2);
+  });
+}
+
 interface HullShape { length: number; beam: number; depth: number; bow: number; stern: number; bluff: number }
 
 /** Casco em pranchas; `bow` e `stern` erguem as pontas, `bluff` engorda a proa. */
@@ -256,6 +337,11 @@ function sail(b: Builder, kind: Army["sail"], x: number, y: number, w: number, h
 }
 
 function figurehead(b: Builder, army: Army, x: number, y: number, { primary, accent }: Player): void {
+  if (hasCrest(army.prow)) {
+    const { prow } = CRESTS[army.prow];
+    b.at(x, y, 0, 0, () => prow(b, army.hull, { primary, accent }));
+    return;
+  }
   switch (army.prow) {
     case "ram":
       b.beam([x - 0.1, y - 0.02, 0], [x + 0.06, y + 0.2, 0], 0.06, army.hull);
@@ -295,7 +381,7 @@ export function ship(b: Builder, army: Army, warship: boolean, age: number, play
   const junk = army.sail === "battened";
   const shape: HullShape = warship
     ? { length: 1.8, beam: 0.68, depth: 0.36, bow: 0.16, stern: junk ? 0.4 : 0.32, bluff: junk ? 4 : 2.4 }
-    : { length: 1.62, beam: junk ? 0.5 : 0.4, depth: 0.24, bow: army.prow === "lotus" ? 0.26 : 0.1, stern: army.prow === "lotus" ? 0.3 : 0.2, bluff: junk ? 3.5 : 2 };
+    : { length: 1.62, beam: junk ? 0.5 : 0.4, depth: 0.24, bow: army.prow === "lotus" || army.prow === "raven" ? 0.26 : 0.1, stern: army.prow === "lotus" || army.prow === "raven" ? 0.3 : 0.2, bluff: junk ? 3.5 : 2 };
   const at = hull(b, shape, army.hull, primary, accent);
   const nose = shape.length / 2;
   figurehead(b, army, nose - 0.02, at(nose).y, player);
@@ -311,7 +397,7 @@ export function ship(b: Builder, army: Army, warship: boolean, age: number, play
   if (!warship) {
     // Galera: esporão, ordens de remos e uma vela
     if (!junk && army.prow !== "lotus") for (const i of [0, 1, 2]) b.beam([nose - 0.12, 0.02 + i * 0.035, 0], [nose + 0.2 - i * 0.05, 0.02 + i * 0.035, 0], 0.045, tint(BRONZE, i % 2 ? 0.8 : 1.15));
-    const [banks, count] = army.prow === "eye" ? [3, 9] : army.prow === "ram" ? [2, 8] : army.prow === "lion" ? [2, 7] : [1, 7];
+    const [banks, count] = army.prow === "tanit" ? [3, 8] : army.prow === "eye" ? [3, 9] : army.prow === "ram" ? [2, 8] : army.prow === "lion" ? [2, 7] : [1, 7];
     for (let bank = 0; bank < banks; bank++) for (let i = 0; i < count; i++) for (const s of [-1, 1]) {
       const x = -0.42 + (i * 0.86) / count + bank * 0.03;
       const y = 0.19 - bank * 0.05;
@@ -470,8 +556,11 @@ export function aircraft(b: Builder, army: Army, age: number, player: Player): v
 }
 
 /** Símbolo dourado montado no nariz da aeronave. */
-function figureNose(b: Builder, army: Army, x: number, y: number, { primary }: Player): void {
-  if (army.prow === "ram") {
+function figureNose(b: Builder, army: Army, x: number, y: number, { primary, accent }: Player): void {
+  if (hasCrest(army.prow)) {
+    const { prow } = CRESTS[army.prow];
+    b.at(x, y, 0, 0, () => prow(b, GOLD, { primary, accent }), 0.6);
+  } else if (army.prow === "ram") {
     b.box(x, y, 0, 0.06, 0.12, 0.06, GOLD);
     for (const s of [-1, 1]) b.beam([x, y + 0.07, 0], [x - 0.05, y + 0.16, s * 0.18], 0.04, GOLD);
   } else if (army.prow === "lotus") {

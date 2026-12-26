@@ -74,4 +74,148 @@
             "Sanxingdui", "Hongcun", "Xidi", "Zhouzhuang", "Wuzhen", "Tongli", "Fenghuang", "Zhujiajiao",
         ],
     ),
+    (
+        nation: "vikings",
+        capital: "Hedeby",
+        cities: [
+            "Birka", "Kaupang", "Jelling", "Roskilde", "Ribe", "Aarhus", "Lund", "Uppsala", "Sigtuna", "Trondheim",
+            "Bergen", "Oslo", "Tønsberg", "Stavanger", "Viborg", "Odense", "Aalborg", "Visby", "Trelleborg", "Fyrkat",
+            "Aggersborg", "Jorvik", "Dublin", "Limerick", "Waterford", "Wexford", "Kirkwall", "Tórshavn", "Reykjavík",
+            "Brattahlid", "Staraya Ladoga",
+        ],
+        villages: [
+            "Lindholm Høje", "Borg", "Avaldsnes", "Gokstad", "Oseberg", "Skálholt", "Thingvellir", "Vorbasse",
+            "Lejre", "Tissø", "Uppåkra", "Helgö", "Vendel", "Valsgärde", "Jarlshof", "Gardar",
+        ],
+    ),
+    (
+        nation: "cartago",
+        capital: "Cartago",
+        cities: [
+            "Útica", "Gades", "Nova Cartago", "Panormo", "Lilibeu", "Motia", "Drépano", "Solunto", "Cáralis", "Nora",
+            "Sulcis", "Tharros", "Ébusus", "Hadrumeto", "Hipona", "Hipo Diarrito", "Léptis Magna", "Oea", "Sabrata",
+            "Tapso", "Kerkouane", "Neápolis", "Clúpea", "Rusadir", "Tingis", "Lixus", "Mogador", "Icósio", "Iol",
+            "Tipasa", "Malaca", "Sexi", "Abdera", "Bítia", "Olbia", "Sica Veneria", "Teveste",
+        ],
+        villages: [
+            "Dougga", "Zama", "Tunes", "Kelíbia", "Megara", "Sidi Bou Said", "Monte Sirai", "Ras el-Drek", "Baria",
+            "Villaricos", "Toscanos", "Cirta",
+        ],
+    ),
+    (
+        nation: "india",
+        capital: "Pataliputra",
+        cities: [
+            "Délhi", "Agra", "Ujjain", "Taxila", "Varanasi", "Mathura", "Ayodhya", "Kannauj", "Vaishali", "Rajagriha",
+            "Kausambi", "Kanchipuram", "Tanjavur", "Madurai", "Vijayanagara", "Vatapi", "Amaravati", "Pratishthana",
+            "Bharuch", "Lothal", "Harapa", "Mohenjo-Daro", "Dholavira", "Fatehpur Sikri", "Lahore", "Jaipur",
+            "Udaipur", "Gwalior", "Haiderabade", "Puna", "Calicute", "Cochim", "Puri", "Gaya", "Amritsar", "Bijapur",
+            "Golconda",
+        ],
+        villages: [
+            "Sanchi", "Sarnath", "Nalanda", "Ajanta", "Ellora", "Khajuraho", "Konark", "Hampi", "Aihole",
+            "Mahabalipuram", "Bodh Gaya", "Kalibangan",
+        ],
+    ),
+    (
+        nation: "japao",
+        capital: "Quioto",
+        cities: [
+            "Nara", "Edo", "Osaka", "Kamakura", "Hiroshima", "Himeji", "Nagoia", "Kanazawa", "Sendai", "Kumamoto",
+            "Fukuoka", "Nagasaki", "Kagoshima", "Sakai", "Otsu", "Hikone", "Matsumoto", "Matsue", "Kochi",
+            "Tokushima", "Okayama", "Takamatsu", "Gifu", "Odawara", "Kofu", "Sunpu", "Aizu", "Hagi", "Yamaguchi",
+            "Dazaifu", "Fushimi", "Azuchi", "Hirado", "Nagaoka",
+        ],
+        villages: [
+            "Ise", "Nikko", "Shirakawa", "Asuka", "Uji", "Izumo", "Kumano", "Hiraizumi", "Tsumago", "Magome", "Narai",
+            "Yoshino", "Sannai", "Toro",
+        ],
+    ),
+    (
+        nation: "mongolia",
+        capital: "Caracórum",
+        cities: [
+            "Khanbaliq", "Xanadu", "Avarga", "Sarai", "Nova Sarai", "Tabriz", "Maragha", "Sultaniya", "Almaliq",
+            "Bucara", "Samarcanda", "Urgench", "Otrar", "Balasagun", "Besbaliq", "Karakhoja", "Khara-Khoto", "Kazan",
+            "Bolghar", "Astracã", "Azaq", "Caffa", "Solkhat", "Hohhot", "Urga", "Kobdo", "Uliastai", "Tsetserleg",
+            "Erdenet", "Choibalsan", "Darkhan", "Olgii",
+        ],
+        villages: [
+            "Khar Balgas", "Delgerkhaan", "Burkhan Khaldun", "Erdene Zuu", "Bayan-Ulgii", "Kharkhorin Velha", "Dadal",
+            "Orkhon", "Tuul", "Kherlen", "Onon", "Selenge", "Terelj",
+        ],
+    ),
+    (
+        nation: "maias",
+        capital: "Tikal",
+        cities: [
+            "Palenque", "Copán", "Calakmul", "Chichén Itzá", "Uxmal", "Yaxchilán", "Quiriguá", "Caracol", "Naranjo",
+            "Piedras Negras", "Bonampak", "Toniná", "Dos Pilas", "El Mirador", "Nakbé", "Uaxactún", "Seibal",
+            "Mayapán", "Cobá", "Tulum", "Edzná", "Kabah", "Sayil", "Labná", "Izamal", "Dzibilchaltún", "Becán",
+            "Lamanai", "Altun Ha", "Xunantunich", "Cancuén", "El Perú", "Iximché", "Q'umarkaj", "Kaminaljuyú",
+            "Comalcalco",
+        ],
+        villages: [
+            "Joya de Cerén", "Aguateca", "Holmul", "San Bartolo", "Yaxhá", "Nakum", "Río Azul", "Cerros", "Cuello",
+            "Colha", "Xpuhil", "Ek Balam", "Zaculeu",
+        ],
+    ),
+    (
+        nation: "mali",
+        capital: "Niani",
+        cities: [
+            "Tombuctu", "Djenné", "Gao", "Walata", "Kumbi Saleh", "Audagoste", "Tadmekka", "Taghaza", "Taoudeni",
+            "Segu", "Mopti", "Bamako", "Sikasso", "Kangaba", "Dia", "Kirina", "Agadez", "Takedda", "Kano", "Katsina",
+            "Kukiya", "Bamba", "Tendirma", "Kayes", "Kita", "Diafarabé", "San", "Kong", "Bobo-Diulasso", "Uagadugu",
+            "Nioro", "Ségou-Koro",
+        ],
+        villages: [
+            "Bandiagara", "Sangha", "Teli", "Djenné-Djeno", "Hamdallahi", "Araouane", "Bankass", "Youwarou",
+            "Goundam", "Diré", "Niafunké", "Dakajalan", "Kaniaga", "Sosso",
+        ],
+    ),
+    (
+        nation: "otomanos",
+        capital: "Istambul",
+        cities: [
+            "Bursa", "Edirne", "Iznik", "Sögüt", "Izmit", "Esmirna", "Konya", "Ancara", "Kayseri", "Amásia", "Tocate",
+            "Sivas", "Trebizonda", "Erzurum", "Diarbaquir", "Van", "Mardin", "Antália", "Manisa", "Kutahya",
+            "Galípoli", "Salonica", "Skopje", "Sarajevo", "Belgrado", "Buda", "Sófia", "Filibe", "Damasco", "Alepo",
+            "Bagdá", "Mossul", "Cairo", "Argel", "Túnis", "Trípoli", "Jerusalém",
+        ],
+        villages: [
+            "Safranbolu", "Cumalikizik", "Birgi", "Bilecik", "Sirince", "Beypazari", "Domaniç", "Yenisehir", "Göynük",
+            "Mudurnu", "Karaman", "Eyüp",
+        ],
+    ),
+    (
+        nation: "inglaterra",
+        capital: "Londres",
+        cities: [
+            "York", "Winchester", "Cantuária", "Oxford", "Cambridge", "Lincoln", "Norwich", "Bristol", "Exeter",
+            "Durham", "Chester", "Gloucester", "Worcester", "Hereford", "Coventry", "Leicester", "Nottingham",
+            "Derby", "Warwick", "Salisbury", "Bath", "Wells", "Ely", "Rochester", "Dover", "Southampton",
+            "Portsmouth", "Plymouth", "Newcastle", "Carlisle", "Lancaster", "Liverpool", "Ipswich", "Colchester",
+            "Peterborough",
+        ],
+        villages: [
+            "Lavenham", "Rye", "Glastonbury", "Tewkesbury", "Whitby", "Bibury", "Castle Combe", "Corfe", "Hastings",
+            "Bosworth", "Runnymede", "Stratford", "Windsor", "Ludlow",
+        ],
+    ),
+    (
+        nation: "khmer",
+        capital: "Angkor",
+        cities: [
+            "Hariharalaya", "Koh Ker", "Isanapura", "Mahendraparvata", "Phimai", "Phanom Rung", "Banteay Chhmar",
+            "Banteay Srei", "Preah Vihear", "Preah Khan", "Beng Mealea", "Ta Prohm", "Longvek", "Oudong",
+            "Phnom Penh", "Battambang", "Kampong Thom", "Kampong Cham", "Kratie", "Stung Treng", "Pursat", "Takeo",
+            "Angkor Borei", "Vyadhapura", "Oc Eo", "Lavo", "Sukhothai", "Wat Phu", "Champassak", "Sangkhapura",
+            "Srei Santhor", "Lovea Em",
+        ],
+        villages: [
+            "Roluos", "Phnom Kulen", "Phnom Bakheng", "Phnom Chisor", "Phnom Da", "Banteay Samre", "Kbal Spean",
+            "Kampot", "Kampong Chhnang", "Kampong Luong", "Sambor", "Muang Tam", "Bati", "Tonlé",
+        ],
+    ),
 ]

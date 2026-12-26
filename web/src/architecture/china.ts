@@ -368,6 +368,173 @@ function tower(c: Ctx): void {
   merlons(b, 0.18, 0.4, 0.8, 0.06, m.stone);
 }
 
+/** Castelo: muralha de tijolo com torres de canto, portal de beiral duplo e o pavilhão do general. */
+function castle(c: Ctx): void {
+  const { b, m, age, primary, accent } = c;
+  // Muralha larga com caminho de ronda, em talude
+  const rampart = (x: number, z: number, w: number, d: number, h: number) => {
+    b.masonry(x, 0, z, w, h, d, m.stone, { inset: 0.03, course: 0.07, block: 0.15 });
+    b.box(x, h, z, w - 0.03, 0.03, d - 0.03, MARBLE);
+    b.at(x, 0, z, 0, () => crown(b, h + 0.03, w - 0.04, d - 0.04, 0.08, m.stone, { depth: 0.05 }));
+  };
+  const corner = (x: number, z: number, base: number) => b.at(x, 0, z, 0, () => {
+    b.masonry(0, 0, 0, 0.5, base, 0.5, m.stone, { inset: 0.03, course: 0.07, block: 0.13 });
+    b.box(0, base, 0, 0.52, 0.03, 0.52, MARBLE);
+    b.at(0, base + 0.03, 0, 0, () => {
+      bays(c, 0.34, 0.34, 0.26, 0.16);
+      brackets(c, 0.26, 0.34, 0.34, 0.07);
+      b.curvedRoof(0, 0.33, 0, 0.64, 0.64, 0.26, 0.01, m.roof, ridgeColor(c), 0.09);
+    });
+  });
+  b.masonry(0, 0, 0, 2.76, 0.08, 2.76, m.stone);
+  b.paving(0, 0.085, 0, 2.6, 2.6, tint(m.stone, 1.1));
+  b.at(0, 0.08, 0, 0, () => {
+    rampart(0, -1.16, 2.0, 0.3, 0.6);
+    rampart(-1.16, 0, 0.3, 2.0, 0.6);
+    rampart(1.16, 0, 0.3, 2.0, 0.46);
+    for (const s of [-1, 1]) rampart(s * 0.76, 1.16, 0.56, 0.3, 0.46);
+    corner(-1.12, -1.12, 0.78);
+    corner(1.12, -1.12, 0.74);
+    corner(-1.12, 1.12, 0.58);
+    corner(1.12, 1.12, 0.58);
+    // Torre do portão
+    b.at(0, 0, 1.12, 0, () => {
+      b.masonry(0, 0, 0, 0.96, 0.6, 0.42, m.stone, { inset: 0.03, course: 0.07, block: 0.14 });
+      b.at(0, 0, 0.2, 0, () => {
+        b.arch(0, 0, 0, 0.3, 0.46, DARK, MARBLE, 0.04);
+        for (const s of [-1, 1]) roundShield(b, s * 0.33, 0.26, 0, 0.085, primary, accent);
+      });
+      crown(b, 0.6, 0.94, 0.4, 0.08, m.stone);
+      b.at(0, 0.6, -0.02, 0, () => {
+        bays(c, 0.72, 0.26, 0.22, 0.18);
+        brackets(c, 0.22, 0.72, 0.26, 0.07);
+        b.curvedRoof(0, 0.29, 0, 0.98, 0.52, 0.14, 0.26, m.roof, ridgeColor(c), 0.08);
+        b.box(0, 0.36, 0, 0.5, 0.14, 0.18, m.column);
+        b.curvedRoof(0, 0.5, 0, 0.8, 0.44, 0.22, 0.24, m.roof, ridgeColor(c), 0.09);
+      });
+    });
+    // Pavilhão do general, em três andares sobre terraço
+    b.at(-0.08, 0, -0.4, 0, () => {
+      b.masonry(0, 0, 0, 1.44, 0.2, 1.16, MARBLE, { vary: 0.14 });
+      balustrade(c, 0.2, 1.44, 1.16, 0.07, 0.36);
+      b.steps(0, 0, 0.58, 0.32, 0.2, 0.24, 4, MARBLE);
+      let y = 0.2;
+      for (const [i, [w, d, h]] of ([[1.06, 0.76, 0.4], [0.8, 0.54, 0.26], [0.54, 0.34, 0.22]] as const).entries()) {
+        b.at(0, y, -0.02, 0, () => {
+          bays(c, w, d, h, 0.2);
+          brackets(c, h, w, d, 0.08);
+          b.curvedRoof(0, h + 0.08, 0, w + 0.34, d + 0.34, i === 2 ? 0.32 : 0.17, i === 2 ? 0.16 : (w - d) / 2 + 0.12, m.roof, ridgeColor(c), 0.11);
+        });
+        y += h + 0.19;
+      }
+      for (const s of [-1, 1]) lantern(c, s * 0.3, 0.42, 0.5, 0.1);
+    });
+    // Tambor de guerra e estandartes
+    b.at(0.74, 0, 0.5, -0.4, () => {
+      for (const s of [-1, 1]) b.beam([s * 0.15, 0, 0], [s * 0.11, 0.28, 0], 0.035, WOOD);
+      b.beam([0, 0.28, -0.12], [0, 0.28, 0.12], 0.25, LACQUER);
+      roundShield(b, 0, 0.28, 0.1, 0.16, [0.88, 0.76, 0.54], GOLD);
+    });
+    spearRack(b, -0.72, 0.56, 0.3);
+    for (const s of [-1, 1]) {
+      monument(c, s * 0.34, 1.0 + 0.42, 0.5);
+      flag(c, s * 0.56, 1.3, 1.2);
+    }
+    if (age === 2) brazier(b, 0.42, 0, 0.66, 0.24);
+    if (age >= 3) for (const x of [-0.78, 0.78]) cannon(b, x, 0.49, 1.14, 0, 0.8);
+  });
+}
+
+/** Palácio Imperial: a Cidade Proibida, com o Portão do Meio-Dia, o pátio de mármore e o salão do trono sob telhas amarelas. */
+function palace(outer: Ctx): void {
+  // O amarelo era a cor reservada ao imperador.
+  const c: Ctx = outer.age ? { ...outer, m: { ...outer.m, roof: [0.66, 0.34, 0.03], trim: GOLD, wall: [0.6, 0.1, 0.06] } } : outer;
+  const { b, m, primary } = c;
+  b.masonry(0, 0, 0, 3.72, 0.1, 3.72, m.stone);
+  b.paving(0, 0.105, 0, 3.6, 3.6, tint(m.stone, 1.18));
+  b.at(0, 0.1, 0, 0, () => {
+    // Muralha vermelha
+    b.at(0, 0, -1.76, 0, () => wall(c, 3.5, 0.5));
+    b.at(-1.76, 0, 0, Math.PI / 2, () => wall(c, 3.5, 0.5));
+    b.at(1.76, 0, 0, Math.PI / 2, () => wall(c, 3.5, 0.34));
+    for (const s of [-1, 1]) b.at(s * 1.32, 0, 1.7, 0, () => wall(c, 0.84, 0.34));
+    // Salão do trono sobre três terraços de mármore
+    b.at(0, 0, -0.8, 0, () => {
+      for (const [w, d, y] of [[2.72, 1.72, 0], [2.48, 1.5, 0.13], [2.24, 1.28, 0.26]]) {
+        b.masonry(0, y, 0, w, 0.11, d, MARBLE, { vary: 0.14 });
+        b.box(0, y + 0.11, 0, w + 0.05, 0.02, d + 0.05, MARBLE);
+        balustrade(c, y + 0.13, w, d, 0.07, 0.62);
+      }
+      b.steps(0, 0, 0.6, 0.58, 0.39, 0.62, 9, MARBLE);
+      b.beam([0, 0.41, 0.62], [0, 0.05, 1.18], 0.14, tint(MARBLE, 0.8));
+      for (let i = 0; i < 5; i++) b.beam([-0.035, 0.435 - i * 0.068, 0.68 + i * 0.105], [0.035, 0.405 - i * 0.068, 0.725 + i * 0.105], 0.055, GOLD);
+      b.at(0, 0.39, -0.06, 0, () => {
+        bays(c, 1.9, 0.9, 0.62, 0.21);
+        brackets(c, 0.62, 1.9, 0.9, 0.13);
+        b.curvedRoof(0, 0.74, 0, 2.36, 1.34, 0.36, 0.76, m.roof, ridgeColor(c));
+        b.at(0, 0.94, 0, 0, () => {
+          b.box(0, 0, 0, 1.52, 0.22, 0.62, m.column);
+          brackets(c, 0.13, 1.54, 0.64, 0.13);
+          b.at(0, 0.02, 0.34, 0, () => {
+            b.box(0, 0.02, 0.05, 0.26, 0.16, 0.03, [0.05, 0.12, 0.36]);
+            b.box(0, 0.05, 0.056, 0.17, 0.09, 0.03, GOLD);
+          });
+          b.curvedRoof(0, 0.25, 0, 1.98, 1.08, 0.54, 0.62, m.roof, ridgeColor(c), 0.18);
+        });
+        for (const s of [-1, 1]) for (const x of [0.36, 0.76]) lantern(c, s * x, 0.4, 0.56, 0.11);
+      });
+    });
+    // Pavilhões laterais de dois andares
+    for (const s of [-1, 1]) b.at(s * 1.36, 0, 0.66, 0, () => {
+      b.masonry(0, 0, 0, 0.62, 0.1, 0.94, MARBLE, { vary: 0.14 });
+      b.at(0, 0.1, 0, Math.PI / 2, () => {
+        bays(c, 0.8, 0.46, 0.34, 0.2);
+        brackets(c, 0.34, 0.8, 0.46, 0.08);
+        b.curvedRoof(0, 0.41, 0, 1.06, 0.74, 0.16, 0.34, m.roof, ridgeColor(c), 0.09);
+        b.box(0, 0.5, 0, 0.6, 0.16, 0.28, m.column);
+        b.curvedRoof(0, 0.65, 0, 0.92, 0.58, 0.26, 0.28, m.roof, ridgeColor(c), 0.1);
+      });
+    });
+    // Rio das Águas Douradas com ponte
+    b.box(0, 0, 0.92, 1.36, 0.03, 0.22, MARBLE);
+    b.box(0, 0.02, 0.92, 1.3, 0.02, 0.15, WATER);
+    for (const x of [-0.42, 0, 0.42]) for (const s of [-1, 1]) {
+      b.box(x, 0.03, 0.92, 0.2, 0.035, 0.26, MARBLE);
+      b.box(x + s * 0.1, 0.05, 0.92, 0.024, 0.07, 0.28, MARBLE);
+    }
+    // Portão do Meio-Dia, com dois torreões
+    b.at(0, 0, 1.54, 0, () => {
+      b.masonry(0, 0, 0, 1.36, 0.56, 0.44, tint(m.wall, 0.95), { inset: 0.03, course: 0.07, block: 0.14 });
+      b.at(0, 0, 0.21, 0, () => {
+        b.arch(0, 0, 0, 0.26, 0.42, DARK, MARBLE, 0.035);
+        for (const s of [-1, 1]) {
+          b.arch(s * 0.34, 0, 0, 0.17, 0.32, DARK, MARBLE, 0.03);
+          roundShield(b, s * 0.54, 0.3, 0, 0.075, primary, GOLD);
+        }
+      });
+      b.box(0, 0.56, 0, 1.36, 0.03, 0.44, MARBLE);
+      b.at(0, 0.59, 0, 0, () => {
+        balustrade(c, 0, 1.36, 0.44, 0.06, 0);
+        bays(c, 0.78, 0.26, 0.24, 0.18);
+        brackets(c, 0.24, 0.78, 0.26, 0.07);
+        b.curvedRoof(0, 0.31, 0, 1.06, 0.54, 0.15, 0.28, m.roof, ridgeColor(c), 0.08);
+        b.box(0, 0.38, 0, 0.54, 0.14, 0.18, m.column);
+        b.curvedRoof(0, 0.52, 0, 0.88, 0.46, 0.24, 0.26, m.roof, ridgeColor(c), 0.1);
+        for (const s of [-1, 1]) b.at(s * 0.57, 0, 0, 0, () => {
+          bays(c, 0.2, 0.2, 0.2, 0.2);
+          b.curvedRoof(0, 0.2, 0, 0.42, 0.42, 0.24, 0.01, m.roof, ridgeColor(c), 0.08);
+        });
+      });
+    });
+    for (const s of [-1, 1]) {
+      monument(c, s * 0.46, 0.62, 0.76);
+      b.lathe(s * 0.82, 0, 0.42, [[0.1, 0], [0.05, 0.06], [0.12, 0.13], [0.11, 0.2], [0.06, 0.24]], GOLD, 9);
+      roundTree(b, s * 1.5, 1.36, 0.56, PLUM);
+      flag(c, s * 0.92, 1.72, 1.4);
+    }
+  });
+}
+
 export const china: Style = {
   palettes: [
     { wall: [0.62, 0.46, 0.27], stone: [0.42, 0.37, 0.3], trim: [0.32, 0.22, 0.12], column: [0.32, 0.17, 0.08], roof: [0.34, 0.23, 0.09], paint: [0.3, 0.2, 0.1] },
@@ -376,7 +543,11 @@ export const china: Style = {
     { wall: [0.64, 0.1, 0.06], stone: [0.55, 0.54, 0.52], trim: [0.84, 0.58, 0.12], column: LACQUER, roof: [0.64, 0.28, 0.02], paint: [0.03, 0.26, 0.38] },
   ],
   crop: "rice",
-  house, wall, flag, monument, column, cityCenter, temple, library, barracks, tower,
+  house, wall, flag, monument, column, cityCenter, temple, library, barracks, tower, castle, palace,
+  villageHall(c) {
+    c.b.masonry(0, 0, 0, 1.6, 0.12, 1.16, c.m.stone);
+    c.b.at(0, 0.12, 0, 0, () => hall(c, 1.2, 0.74, 0.46, 0.44));
+  },
   shed(c, w, d, h) {
     const { b, m } = c;
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) column(c, sx * (w / 2 - 0.06), 0, sz * (d / 2 - 0.06), h, 0.032);

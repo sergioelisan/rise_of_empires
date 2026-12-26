@@ -2,6 +2,7 @@
 
 import type { Builder } from "../architecture/builder";
 import { BRONZE, DARK, GOLD, WOOD } from "../architecture/kit";
+import { elephant } from "../architecture/parts";
 import { tint, v3, type Rgb } from "../lowpoly";
 import { HAIR, LEATHER, LINEN, RED, STEEL } from "./gear";
 import type { Army } from "./nations";
@@ -124,4 +125,35 @@ export function chariot(b: Builder, army: Army, age: number, player: Player, cre
   // Timão e jugo
   b.beam([-0.22, 0.3, 0], [0.42, 0.58, 0], 0.036, tint(WOOD, 1.6));
   b.beam([0.42, 0.62, -0.24], [0.42, 0.62, 0.24], 0.036, GOLD);
+}
+
+/** Elefante de guerra com torre no lombo; `crew` põe o condutor no pescoço e dois ocupantes na torre. */
+export function warElephant(
+  b: Builder, army: Army, age: number, { primary, accent }: Player, crew: (x: number, y: number, z: number, driver: boolean) => void,
+): void {
+  const skin: Rgb = [0.27, 0.25, 0.24];
+  b.at(0, 0, 0, 0, () => {
+    elephant(b, skin, primary, accent);
+    if (age >= 2) {
+      // Couraça de escamas nos flancos e testeira de aço
+      for (const s of [-1, 1]) for (let r = 0; r < 3; r++) for (let i = 0; i < 6; i++) b.box(-0.32 + i * 0.105, 0.42 + r * 0.09, s * (0.275 + r * 0.004), 0.1, 0.092, 0.02, tint(age === 3 ? GOLD : STEEL, (r + i) % 2 ? 0.7 : 1.1));
+      b.box(0.575, 0.76, 0, 0.05, 0.2, 0.16, STEEL);
+      b.box(0.6, 0.82, 0, 0.03, 0.05, 0.05, GOLD);
+    }
+    // Torre: caixa com painéis, ameias e o emblema do império
+    b.at(-0.08, 0.95, 0, 0, () => {
+      b.box(0, 0, 0, 0.42, 0.05, 0.42, tint(WOOD, 1.4));
+      for (const s of [-1, 1]) {
+        b.box(0, 0.05, s * 0.2, 0.42, 0.17, 0.024, primary);
+        b.box(0, 0.2, s * 0.2, 0.44, 0.025, 0.036, GOLD);
+        b.box(s * 0.2, 0.05, 0, 0.024, 0.17, 0.42, primary);
+        b.box(s * 0.2, 0.2, 0, 0.036, 0.025, 0.44, GOLD);
+        for (const x of [-0.12, 0, 0.12]) b.box(x, 0.09, s * 0.213, 0.05, 0.07, 0.012, accent);
+      }
+      for (const sx of [-1, 1]) b.beam([sx * 0.16, 0.0, -0.27], [sx * 0.16, 0.0, 0.27], 0.03, LEATHER);
+    });
+    crew(0.32, 0.72, 0, true);
+    crew(-0.08, 1.0, 0.1, false);
+    crew(-0.08, 1.0, -0.1, false);
+  }, 1.12);
 }

@@ -36,6 +36,11 @@ export interface Kit {
 
 const HANDS: Partial<Record<WeaponName, { right: Point; left: Point; held?: "left" }>> = {
   bow: { right: [0.1, 0.55, 0.07], left: [0.3, 0.55, -0.02], held: "left" },
+  longbow: { right: [0.1, 0.58, 0.07], left: [0.31, 0.58, -0.02], held: "left" },
+  javelin: { right: [0.02, 0.76, 0.2], left: [0.18, 0.48, -0.14] },
+  atlatl: { right: [0.0, 0.74, 0.22], left: [0.2, 0.5, -0.14] },
+  daneaxe: { right: [0.16, 0.5, 0.12], left: [0.15, 0.4, -0.08] },
+  katana: { right: [0.17, 0.5, 0.08], left: [0.13, 0.42, -0.04] },
   crossbow: { right: [0.13, 0.5, 0.05], left: [0.26, 0.5, -0.04] },
   repeater: { right: [0.13, 0.48, 0.05], left: [0.27, 0.48, -0.04] },
   musket: { right: [0.13, 0.48, 0.08], left: [0.34, 0.54, 0.02] },

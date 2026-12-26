@@ -1,7 +1,7 @@
 // Roma: concreto, tijolo e mármore; arcos, cúpulas, telhas de terracota e pórticos sobre pódio.
 
 import { tint, type Rgb } from "../lowpoly";
-import { banner, brazier, BRONZE, cannon, crown, cypress, DARK, figure, GOLD, merlons, spearRack, WATER, WOOD, type Ctx, type Style } from "./kit";
+import { banner, beast, brazier, BRONZE, cannon, crown, cypress, DARK, figure, GOLD, merlons, spearRack, WATER, WOOD, type Ctx, type Style } from "./kit";
 
 const GLASS: Rgb = [0.1, 0.12, 0.16];
 
@@ -321,6 +321,134 @@ function tower(c: Ctx): void {
   if (age >= 3) b.at(0, 1.45, 0.34, 0, () => cannon(b, 0, 0, 0, 0, 0.7));
 }
 
+/** Castelo: muralha de torres nos cantos, portão duplo e o pretório como torre de menagem. */
+function castle(c: Ctx): void {
+  const { b, m, age, primary } = c;
+  b.masonry(0, 0, 0, 2.74, 0.1, 2.74, m.stone);
+  b.paving(0, 0.105, 0, 2.5, 2.5, tint(m.stone, 0.85));
+  b.at(0, 0.1, 0, 0, () => {
+    b.at(0, 0, -1.2, 0, () => wall(c, 2.4, 0.66));
+    b.at(-1.2, 0, 0, Math.PI / 2, () => wall(c, 2.4, 0.66));
+    b.at(1.2, 0, 0, Math.PI / 2, () => wall(c, 2.4, 0.54));
+    for (const s of [-1, 1]) b.at(s * 0.8, 0, 1.2, 0, () => wall(c, 0.8, 0.54));
+    for (const [x, z, h] of [[-1.18, -1.18, 1.3], [1.18, -1.18, 1.2], [-1.18, 1.18, 1.0], [1.18, 1.18, 1.0]]) {
+      b.at(x, 0, z, 0, () => {
+        gateTower(c, 0.4, h);
+        if (age >= 1) b.hip(0, h + 0.16, 0, 0.44, 0.44, 0.2, m.roof, 0.08);
+      });
+    }
+    // Porta pretória
+    for (const s of [-1, 1]) b.at(s * 0.36, 0, 1.18, 0, () => gateTower(c, 0.32, 1.02));
+    b.at(0, 0, 1.2, 0, () => {
+      b.masonry(0, 0.5, 0, 0.44, 0.3, 0.2, m.wall, { course: 0.07, block: 0.12 });
+      merlons(b, 0.8, 0, 0.44, 0.09, m.stone);
+      b.arch(0, 0, 0.08, 0.32, 0.54, DARK, m.trim, 0.04);
+      b.box(0, 0.6, 0.105, 0.3, 0.13, 0.02, primary);
+      b.box(0, 0.63, 0.115, 0.1, 0.07, 0.02, GOLD);
+    });
+    // Torre de menagem em dois corpos
+    b.at(-0.12, 0, -0.42, 0, () => {
+      b.masonry(0, 0, 0, 1.3, 1.02, 1.0, m.wall, { vary: 0.2 });
+      b.box(0, 0.5, 0, 1.34, 0.04, 1.04, m.trim);
+      arcade(c, 0.62, 1.3, 1.0, 0.14, 0.3);
+      b.at(0, 0, 0.5, 0, () => {
+        b.arch(0, 0, 0, 0.24, 0.42, DARK, m.trim, 0.04);
+        for (const s of [-1, 1]) banner(b, s * 0.4, 0.08, 0.02, 0.2, 0.36, primary, GOLD);
+      });
+      b.box(0, 1.02, 0, 1.38, 0.05, 1.08, m.trim);
+      crown(b, 1.07, 1.38, 1.08, 0.1, m.stone);
+      b.masonry(-0.16, 1.07, -0.06, 0.74, 0.56, 0.62, m.wall, { vary: 0.2 });
+      b.at(-0.16, 0, -0.06, 0, () => {
+        arcade(c, 1.24, 0.74, 0.62, 0.13, 0.24);
+        b.box(0, 1.63, 0, 0.82, 0.04, 0.7, m.trim);
+        b.hip(0, 1.67, 0, 0.92, 0.8, 0.3, m.roof, age ? 0.085 : 0);
+        figure(b, 0, 1.95, 0, 0.28, GOLD);
+      });
+    });
+    triumphalColumn(c, 0.82, 0.02, 0.95);
+    spearRack(b, 0.78, 0.6, 0.3);
+    for (const s of [-1, 1]) flag(c, s * 0.62, 1.28, 1.15);
+    b.at(-0.7, 0, 0.55, 0, () => b.gable(0, 0, 0, 0.4, 0.46, 0.34, primary, { spacing: 0, front: tint(primary, 0.7), rim: 0.03 }));
+    for (const s of [-1, 1]) if (age >= 2) brazier(b, s * 0.2, 0, 0.94, 0.26);
+    if (age >= 3) for (const x of [-0.95, 0.95]) cannon(b, x, 0.54, 1.18, 0, 0.8);
+  });
+}
+
+/** Palácio Imperial: a aula régia do Palatino, com alas, pátio de colunatas em volta do espelho d'água e arco triunfal. */
+function palace(c: Ctx): void {
+  const { b, m, age, primary } = c;
+  b.masonry(0, 0, 0, 3.72, 0.14, 3.72, m.stone);
+  b.paving(0, 0.145, 0.5, 3.6, 2.6, tint(m.trim, 0.9));
+  b.steps(0, 0, 1.72, 1.2, 0.14, 0.16, 3, m.trim);
+  b.at(0, 0.14, 0, 0, () => {
+    // Alas laterais
+    for (const s of [-1, 1]) b.at(s * 1.38, 0, -0.86, 0, () => house(c, 0.78, 1.8, 0.84));
+    // Aula régia
+    b.at(0, 0, -0.94, 0, () => {
+      b.masonry(0, 0, -0.02, 1.86, 0.2, 1.72, m.stone);
+      b.steps(0, 0, 0.83, 1.3, 0.2, 0.26, 4, m.trim);
+      b.at(0, 0.2, -0.06, 0, () => {
+        b.masonry(0, 0, -0.14, 1.52, 1.24, 1.28, m.wall, { vary: 0.16 });
+        b.box(0, 0.94, -0.14, 1.56, 0.05, 1.32, GOLD);
+        arcade(c, 1.02, 1.52, 1.28, 0.1, 0.22);
+        b.at(0, 0, 0.5, 0, () => {
+          b.arch(0, 0, 0, 0.32, 0.72, DARK, GOLD, 0.05);
+          for (const s of [-1, 1]) banner(b, s * 0.46, 0.24, 0.02, 0.2, 0.52, primary, GOLD);
+        });
+        b.spread(8, 1.52, (x) => column(c, x, 0, 0.78, 1.24, 0.05));
+        for (const s of [-1, 1]) column(c, s * 0.76, 0, 0.6, 1.24, 0.05);
+        entablature(c, 1.24, 1.7, 1.72, 0.2, primary);
+        b.gable(0, 1.44, 0, 1.84, 1.86, 0.44, age === 0 ? m.roof : tint(m.roof, 1.1), { front: primary, trim: GOLD, spacing: age ? 0.085 : 0 });
+        // Águia do frontão e quadriga na cumeeira
+        b.at(0, 1.54, 0.93, 0, () => {
+          b.box(0, 0, 0, 0.11, 0.18, 0.03, GOLD);
+          for (const s of [-1, 1]) b.beam([0, 0.11, 0.005], [s * 0.28, 0.07, 0.005], 0.055, GOLD);
+        });
+        for (const s of [-1, 1]) figure(b, s * 0.86, 1.5, 0.84, 0.3, GOLD);
+        b.at(0, 1.88, 0.8, 0, () => {
+          for (const s of [-1, 1]) beast(b, s * 0.07, 0, 0.02, 0.3, GOLD);
+          figure(b, 0, 0.02, -0.14, 0.32, GOLD);
+        });
+      });
+    });
+    // Colunatas do pátio
+    for (const s of [-1, 1]) {
+      b.at(s * 1.56, 0, 0.76, Math.PI / 2, () => {
+        for (const z of [-0.14, 0.14]) b.spread(6, 1.24, (x) => column(c, x, 0, z, 0.56, 0.034));
+        b.box(0, 0.56, 0, 1.36, 0.07, 0.4, m.trim);
+        b.box(0, 0.58, 0, 1.37, 0.03, 0.41, primary);
+        b.hip(0, 0.63, 0, 1.48, 0.5, 0.15, m.roof, age ? 0.085 : 0);
+      });
+      cypress(b, s * 1.12, 0.36, 0.74);
+      cypress(b, s * 1.12, 1.24, 0.66);
+      figure(b, s * 0.62, 0.04, 0.34, 0.36, GOLD);
+      figure(b, s * 0.62, 0.04, 1.0, 0.36, GOLD);
+      brazier(b, s * 0.86, 0, 1.6, 0.32);
+    }
+    // Espelho d'água com fonte
+    b.box(0, 0, 0.68, 0.94, 0.07, 0.82, m.trim);
+    b.box(0, 0.05, 0.68, 0.8, 0.03, 0.68, WATER);
+    b.lathe(0, 0.06, 0.68, [[0.05, 0], [0.035, 0.16], [0.16, 0.24]], m.trim, 10);
+    b.cylinder(0, 0.29, 0.68, 0.13, 0.02, WATER, 10);
+    // Arco triunfal de três vãos
+    b.at(0, 0, 1.5, 0, () => {
+      b.masonry(0, 0, 0, 1.18, 0.74, 0.28, m.trim, { vary: 0.14 });
+      b.at(0, 0, 0.14, 0, () => {
+        b.arch(0, 0, 0, 0.3, 0.6, DARK, GOLD, 0.03);
+        for (const s of [-1, 1]) b.arch(s * 0.38, 0, 0, 0.17, 0.4, DARK, m.trim, 0.025);
+        for (const x of [-0.54, -0.23, 0.23, 0.54]) column(c, x, 0, 0.05, 0.72, 0.028);
+      });
+      b.box(0, 0.74, 0.02, 1.28, 0.05, 0.4, m.trim);
+      b.masonry(0, 0.79, 0, 1.1, 0.18, 0.26, m.trim, { vary: 0.14 });
+      b.box(0, 0.82, 0.135, 0.7, 0.11, 0.02, primary);
+      b.box(0, 0.97, 0, 1.18, 0.035, 0.32, m.trim);
+      figure(b, 0, 1.0, 0, 0.32, GOLD);
+      for (const s of [-1, 1]) figure(b, s * 0.48, 1.0, 0, 0.24, GOLD);
+    });
+    for (const s of [-1, 1]) flag(c, s * 1.2, 1.64, 1.5);
+  });
+}
+
 export const roma: Style = {
   palettes: [
     { wall: [0.62, 0.48, 0.32], stone: [0.5, 0.42, 0.32], trim: [0.42, 0.26, 0.14], column: [0.46, 0.27, 0.13], roof: [0.42, 0.27, 0.1], paint: [0.42, 0.16, 0.09] },
@@ -330,7 +458,18 @@ export const roma: Style = {
   ],
   crop: "vines",
   vaulted: true,
-  house, wall, flag, monument, column, cityCenter, temple, library, barracks, tower,
+  house, wall, flag, monument, column, cityCenter, temple, library, barracks, tower, castle, palace,
+  villageHall(c) {
+    const { b, m } = c;
+    b.masonry(0, 0, 0, 1.56, 0.12, 1.14, m.stone);
+    b.steps(0, 0, 0.56, 0.7, 0.12, 0.16, 3, m.trim);
+    b.at(0, 0.12, -0.08, 0, () => {
+      house(c, 1.3, 0.78, 0.6);
+      b.spread(4, 0.72, (x) => column(c, x, 0, 0.56, 0.5, 0.038));
+      b.box(0, 0.5, 0.48, 0.86, 0.06, 0.26, m.trim);
+      b.gable(0, 0.56, 0.44, 0.92, 0.36, 0.22, m.roof, { front: c.primary, trim: m.trim, spacing: c.age ? 0.085 : 0 });
+    });
+  },
   shed(c, w, d, h) {
     const { b, m } = c;
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.masonry(sx * (w / 2 - 0.05), 0, sz * (d / 2 - 0.05), 0.1, h, 0.1, m.wall, { block: 0.06, course: 0.07 });

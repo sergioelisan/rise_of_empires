@@ -27,13 +27,16 @@ Lockstep 1v1 via TCP**, além de partidas completas contra IA determinística co
 navais e aéreas, minimapa interativo, HUD completa com ícones/tooltips, efeitos sonoros procedurais
 e save/load determinístico em RON.
 
-- `data/` — definições em RON (`units.ron`, `buildings.ron`, `techs.ron`, `nations.ron`, `cities.ron`), incluindo
+- `data/` — definições em RON (`units.ron`, `buildings.ron`, `techs.ron`, `nations.ron`, `cities.ron`, `leaders.ron`), incluindo
   `dock` (Estaleiro costeiro), `airfield` (Aeródromo), `galley`, `warship` e `airship`/Biplano.
 - `crates/sim` — simulação 100% determinística, sem `f32`:
   - `map.rs` — geração procedural em ponto fixo (`TerrainType`, `heightAt`, passabilidade);
   - `data.rs` — carregamento dos arquivos RON (com fallback embutido para testes e pacotes);
   - `pathfinding.rs` — *flow fields* por domínio (`Land`, `Naval`, `Air`) com cache determinístico e
     formações (`Box`, `Line`, `Wedge`);
+  - `regions.rs` — em mapas grandes, viagens longas decididas de região em região (setores de 16 tiles), com
+    o campo de fluxo só no trecho seguinte;
+  - `pack.rs` — grades do mapa em texto compacto, para o save;
   - `territory.rs` — cidades, mapa de fronteiras nacionais e névoa de guerra (`Unexplored`/`Explored`/`Visible`);
   - `combat.rs` — matriz de *counters* (infantaria, cavalaria, arqueiros, cerco, naval e aéreo) e eventos de projéteis;
   - `ai.rs` — IA determinística (`AiDifficulty`) que gerencia economia, construções, expansão de
@@ -45,13 +48,14 @@ e save/load determinístico em RON.
   - `save.rs` — serialização/desserialização determinística bit-a-bit (`Fx` em `i64`) em RON (`saves/quicksave.ron`);
   - `world.rs` — economia com limite de coleta por cidade, limites de trabalhadores/edificações por
     cidade, fazendeiros na lavoura, mercadores no pátio do mercado, lenhadores espaçados, reparos,
-    captura de cidades, atrito, 4 eras, 12 pesquisas, 5 civilizações, 5 maravilhas e domínios
+    captura de cidades, atrito, 4 eras, 12 pesquisas, 15 civilizações, 5 maravilhas e domínios
     terrestre/naval/aéreo.
   - **28 testes passando** (`cargo test --workspace`).
 - `crates/wasm` — ponte WebAssembly: pedidos e `Command`s em JSON (`lib.rs`), estado para desenhar
   (`view.rs`) e lockstep sem transporte, compatível com `net.rs` (`lockstep.rs`).
 - `web/src` — cliente TypeScript + Three.js: estado e conversa com a simulação (`game.ts`), terreno,
-  água, fronteiras e névoa (`terrain.ts`), modelos low-poly (`models.ts`, `lowpoly.ts`), unidades e
+  água, fronteiras e névoa (`terrain.ts`, em pedaços de 32 tiles montados perto da câmera, com o chão pintado
+  na placa de vídeo por `ground.ts`), modelos low-poly (`models.ts`, `lowpoly.ts`), unidades e
   construções (`units.ts`, `buildings.ts`), câmera e entrada (`camera.ts`, `input.ts`), interface
   (`hud.ts`, `menu.ts`, `minimap.ts`, `icons.ts`) e som sintetizado em WebAudio (`audio.ts`).
 - `web/electron` — janela, saves em disco e TCP do multiplayer.

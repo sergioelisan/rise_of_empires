@@ -160,6 +160,52 @@ export const HATS = {
     b.loftY([[0.075, 0.121, 0.121], [0.105, 0.118, 0.118]], primary, 9);
     for (const s of [-1, 1]) b.box(-0.01, 0, s * 0.108, 0.07, 0.09, 0.02, metal);
   }) as Hat,
+  // Coroas dos Imperadores
+  laurel: ((b, { primary }) => {
+    skull(b, HAIR, 0.085, 0.108);
+    for (let i = 0; i < 10; i++) {
+      const a = 0.35 + (i / 9) * (Math.PI * 2 - 0.7);
+      b.beam([Math.cos(a) * 0.112, 0.11, Math.sin(a) * 0.112], [Math.cos(a) * 0.125, 0.19, Math.sin(a) * 0.125], 0.042, tint(GOLD, i % 2 ? 0.85 : 1.15));
+    }
+    b.box(-0.13, 0.03, 0, 0.02, 0.11, 0.06, primary);
+  }) as Hat,
+  diadem: ((b, { primary }) => {
+    skull(b, HAIR, 0.085, 0.112);
+    b.loftY([[0.1, 0.12, 0.12], [0.145, 0.12, 0.12]], GOLD, 10);
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 6 - 0.5) * Math.PI;
+      b.beam([Math.cos(a) * 0.115, 0.13, Math.sin(a) * 0.115], [Math.cos(a) * 0.16, 0.25, Math.sin(a) * 0.16], 0.028, GOLD);
+    }
+    for (const s of [-1, 1]) b.beam([-0.11, 0.12, s * 0.02], [-0.19, 0.0, s * 0.05], 0.03, primary);
+  }) as Hat,
+  pschent: ((b) => {
+    // Coroa dupla: a vermelha do Baixo Egito em volta da branca do Alto Egito
+    b.loftY([[0.07, 0.118, 0.118], [0.16, 0.13, 0.13], [0.22, 0.125, 0.125]], [0.62, 0.06, 0.04], 10);
+    b.beam([-0.1, 0.18, 0], [-0.13, 0.42, 0], 0.07, [0.62, 0.06, 0.04]);
+    b.loftY([[0.2, 0.105, 0.105, 0.01], [0.32, 0.09, 0.09, 0], [0.42, 0.045, 0.045, -0.01], [0.47, 0.055, 0.055, -0.01], [0.5, 0.02, 0.02, -0.01]], [0.92, 0.89, 0.8], 10);
+    b.beam([0.11, 0.1, 0], [0.16, 0.24, 0], 0.035, GOLD);
+    for (const s of [-1, 1]) b.box(-0.02, -0.03, s * 0.105, 0.09, 0.13, 0.025, GOLD);
+  }) as Hat,
+  korymbos: ((b, { primary }) => {
+    // Coroa sassânida: ameias de ouro e o globo de seda
+    b.loftY([[0.08, 0.12, 0.12], [0.17, 0.125, 0.125]], GOLD, 10);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      b.box(Math.cos(a) * 0.112, 0.16, Math.sin(a) * 0.112, 0.055, 0.075, 0.055, tint(GOLD, i % 2 ? 0.85 : 1.15));
+    }
+    b.addFacetedCrown(v3(0, 0.33, 0), 0.105, 0.115, 0.4, primary);
+    b.box(0, 0.43, 0, 0.03, 0.06, 0.03, GOLD);
+    for (const s of [-1, 1]) b.beam([-0.11, 0.13, s * 0.05], [-0.24, 0.0, s * 0.09], 0.036, primary);
+  }) as Hat,
+  mianguan: ((b, { primary }) => {
+    // Tábua com fios de jade à frente e atrás
+    skull(b, HAIR, 0.085, 0.11);
+    b.loftY([[0.1, 0.105, 0.105], [0.23, 0.1, 0.1]], GOLD, 10);
+    b.box(0.01, 0.235, 0, 0.4, 0.026, 0.23, [0.05, 0.04, 0.05]);
+    b.box(0.01, 0.226, 0, 0.412, 0.012, 0.242, primary);
+    for (const x of [-0.185, 0.205]) for (let i = 0; i < 5; i++) b.box(x, 0.11, (i - 2) * 0.05, 0.015, 0.12, 0.018, i % 2 ? [0.7, 0.08, 0.05] : [0.3, 0.62, 0.42]);
+    b.beam([0, 0.17, -0.15], [0, 0.17, 0.15], 0.022, GOLD);
+  }) as Hat,
   tiara: ((b, { primary }) => {
     b.loftY([[0.1, 0.108, 0.108], [0.27, 0.13, 0.13]], (_, k) => tint(GOLD, k % 2 ? 0.7 : 1.05), 14);
     b.loftY([[0.09, 0.112, 0.112], [0.12, 0.115, 0.115]], primary, 12);
@@ -212,6 +258,261 @@ export const HATS = {
     b.loftY([[0.09, 0.175, 0.175], [0.13, 0.17, 0.17], [0.13, 0.11, 0.11]], primary, 12);
     b.loftY([[0.13, 0.16, 0.16], [0.23, 0.02, 0.02]], (_, k) => tint(RED, k % 2 ? 0.8 : 1.3), 12);
     b.lathe(0, 0.225, 0, [[0.022, 0], [0.028, 0.025], [0, 0.05]], GOLD, 6);
+  }) as Hat,
+  // Vikings
+  spangenhelm: ((b, { metal, primary }) => {
+    skull(b, metal, 0.09, 0.115);
+    b.loftY([[0.085, 0.12, 0.12], [0.115, 0.118, 0.118]], BRONZE, 10);
+    b.box(0, 0.12, 0, 0.21, 0.09, 0.022, BRONZE);
+    // Óculos e guarda-nariz
+    for (const s of [-1, 1]) b.box(0.112, 0.085, s * 0.045, 0.02, 0.026, 0.07, metal);
+    b.box(0.118, 0.03, 0, 0.022, 0.09, 0.022, metal);
+    aventail(b, tint(STEEL, 0.7));
+    b.lathe(0, 0.225, 0, [[0.02, 0], [0.03, 0.02], [0, 0.06]], primary, 6);
+  }) as Hat,
+  wolf: ((b) => {
+    // Pele de lobo, com o focinho sobre a testa
+    const fur: Rgb = [0.2, 0.17, 0.14];
+    b.loftY([[-0.08, 0.14, 0.17, -0.05], [0.08, 0.125, 0.13, -0.02], [0.2, 0.09, 0.09], [0.24, 0.03, 0.03]], (row, k) => tint(fur, (row + k) % 2 ? 0.8 : 1.2), 10);
+    b.box(0.1, 0.0, 0, 0.03, 0.11, 0.12, [0.56, 0.32, 0.2]);
+    b.beam([0.06, 0.18, 0], [0.19, 0.15, 0], 0.09, tint(fur, 1.3));
+    b.box(0.195, 0.14, 0, 0.03, 0.03, 0.04, DARK);
+    for (const s of [-1, 1]) {
+      b.beam([0, 0.21, s * 0.06], [-0.02, 0.31, s * 0.075], 0.045, fur);
+      b.box(0.12, 0.185, s * 0.035, 0.02, 0.018, 0.018, GOLD);
+      b.box(0.15, 0.1, s * 0.03, 0.02, 0.035, 0.014, LINEN);
+    }
+  }) as Hat,
+  ringcrown: ((b, { primary }) => {
+    b.loftY([[-0.05, 0.115, 0.13, -0.03], [0.09, 0.112, 0.116], [0.2, 0.07, 0.07]], [0.42, 0.22, 0.07], 9);
+    b.box(0.1, -0.0, 0, 0.03, 0.1, 0.11, [0.62, 0.38, 0.26]);
+    b.loftY([[0.1, 0.122, 0.122], [0.15, 0.124, 0.124]], GOLD, 10);
+    for (let i = 0; i < 6; i++) b.box(Math.cos(i * 1.047) * 0.12, 0.15, Math.sin(i * 1.047) * 0.12, 0.035, 0.06, 0.035, i % 2 ? GOLD : primary);
+  }) as Hat,
+
+  // Cartago
+  phrygian: ((b, { metal, primary }) => {
+    b.loftY([[0.09, 0.118, 0.116], [0.18, 0.105, 0.1], [0.27, 0.06, 0.055, 0.03], [0.3, 0.02, 0.02, 0.06]], metal, 9);
+    b.box(0.105, 0.09, 0, 0.05, 0.022, 0.18, tint(metal, 1.2));
+    cheeks(b, tint(metal, 0.9));
+    neckGuard(b, metal);
+    crest(b, primary, 0.25, 0.08);
+  }) as Hat,
+  sufete: ((b, { primary }) => {
+    // Mitra alta púnica com faixa de ouro
+    skull(b, HAIR, 0.06, 0.108);
+    b.loftY([[0.09, 0.116, 0.116], [0.24, 0.1, 0.1], [0.36, 0.03, 0.03]], primary, 10);
+    b.loftY([[0.09, 0.122, 0.122], [0.135, 0.12, 0.12]], GOLD, 10);
+    b.beam([0.115, 0.14, 0], [0.05, 0.34, 0], 0.03, GOLD);
+    b.addFacetedCrown(v3(0, 0.38, 0), 0.035, 0.035, 0, GOLD);
+  }) as Hat,
+
+  // Índia
+  turban: ((b, { primary, accent }) => {
+    wrap(b, primary, accent, 0.07, 0.15);
+    wrap(b, primary, tint(primary, 1.25), 0.14, 0.12);
+    b.box(-0.13, -0.1, 0, 0.03, 0.2, 0.07, primary);
+  }) as Hat,
+  mukut: ((b, { primary }) => {
+    // Turbante de seda sob a coroa de joias, com a aigrette
+    wrap(b, primary, LINEN, 0.07, 0.145);
+    b.loftY([[0.12, 0.135, 0.135], [0.17, 0.14, 0.14]], GOLD, 10);
+    for (let i = 0; i < 5; i++) {
+      const a = (i - 2) * 0.5;
+      b.beam([Math.cos(a) * 0.12, 0.15, Math.sin(a) * 0.12], [Math.cos(a) * 0.13, 0.32 - Math.abs(i - 2) * 0.045, Math.sin(a) * 0.13], 0.045, tint(GOLD, i % 2 ? 0.85 : 1.15));
+    }
+    b.box(0.15, 0.18, 0, 0.02, 0.05, 0.04, [0.5, 0.04, 0.08]);
+    plume(b, 0.03, 0.22, 0, 0.24, LINEN);
+  }) as Hat,
+
+  // Japão
+  jingasa: ((b, { primary, accent }) => {
+    b.loftY([[0.1, 0.23, 0.23], [0.115, 0.22, 0.22], [0.23, 0.012, 0.012]], (_, k) => tint([0.07, 0.06, 0.06], k % 2 ? 1 : 1.8), 12);
+    b.box(0.13, 0.16, 0, 0.02, 0.05, 0.05, accent);
+    b.box(-0.12, -0.03, 0, 0.02, 0.13, 0.16, primary);
+  }) as Hat,
+  kabuto: ((b, { metal, primary }) => {
+    // Protetor de nuca em lamelas, máscara e o maedate em crescente
+    b.loftY([[-0.06, 0.17, 0.18, -0.03], [0.0, 0.145, 0.155, -0.024], [0.09, 0.122, 0.126, -0.01]], (row, k) => tint(row ? primary : metal, k % 2 ? 0.82 : 1.1), 10);
+    b.box(0.108, -0.03, 0, 0.034, 0.09, 0.13, tint(metal, 0.6));
+    b.box(0.12, 0.06, 0, 0.02, 0.05, 0.12, [0.6, 0.38, 0.24]);
+    b.loftY([[0.09, 0.128, 0.128], [0.17, 0.108, 0.108], [0.225, 0.03, 0.03]], (_, k) => tint(metal, k % 2 ? 0.75 : 1.15), 10);
+    b.box(0.13, 0.095, 0, 0.06, 0.02, 0.17, metal);
+    for (const s of [-1, 1]) {
+      b.beam([0.13, 0.13, s * 0.02], [0.13, 0.24, s * 0.13], 0.034, GOLD);
+      b.beam([0.13, 0.23, s * 0.125], [0.12, 0.33, s * 0.11], 0.026, GOLD);
+    }
+  }) as Hat,
+  kanmuri: ((b, { primary }) => {
+    // Gorro preto da corte, com a cauda erguida e o disco do sol
+    skull(b, HAIR, 0.085, 0.11);
+    b.loftY([[0.11, 0.108, 0.108], [0.18, 0.09, 0.09]], [0.03, 0.03, 0.035], 10);
+    b.box(-0.05, 0.16, 0, 0.09, 0.16, 0.07, [0.03, 0.03, 0.035]);
+    b.box(-0.09, 0.28, 0, 0.022, 0.26, 0.075, [0.04, 0.04, 0.05]);
+    b.beam([-0.05, 0.22, -0.12], [-0.05, 0.22, 0.12], 0.018, GOLD);
+    b.at(0.11, 0.26, 0, QUARTER, () => b.slab(polygon(0.06, 10), 0, 0, 0, 0.02, GOLD));
+    b.beam([0.1, 0.14, 0], [0.11, 0.22, 0], 0.018, GOLD);
+    b.loftY([[0.1, 0.114, 0.114], [0.125, 0.112, 0.112]], primary, 10);
+  }) as Hat,
+
+  // Mongólia
+  malgai: ((b, { primary, accent }) => {
+    // Gorro de aba de pele e topo pontudo
+    b.loftY([[0.07, 0.135, 0.135], [0.13, 0.145, 0.145]], (_, k) => tint([0.24, 0.13, 0.06], k % 2 ? 0.8 : 1.3), 11);
+    b.loftY([[0.12, 0.12, 0.12], [0.2, 0.08, 0.08], [0.29, 0.02, 0.02]], primary, 9);
+    b.lathe(0, 0.28, 0, [[0.02, 0], [0.032, 0.025], [0, 0.06]], accent, 6);
+    b.box(-0.12, -0.06, 0, 0.03, 0.14, 0.13, [0.24, 0.13, 0.06]);
+  }) as Hat,
+  mongolHelm: ((b, { metal, primary }) => {
+    b.loftY([[-0.07, 0.14, 0.155, -0.025], [0.09, 0.116, 0.12, -0.01]], (row, k) => tint([0.3, 0.15, 0.07], (row + k) % 2 ? 0.8 : 1.3), 10);
+    b.box(0.1, -0.01, 0, 0.03, 0.105, 0.115, [0.62, 0.4, 0.24]);
+    b.loftY([[0.085, 0.124, 0.124], [0.16, 0.1, 0.1], [0.26, 0.02, 0.02]], (_, k) => (k % 3 ? metal : GOLD), 9);
+    b.beam([0, 0.25, 0], [0, 0.36, 0], 0.018, GOLD);
+    b.beam([0, 0.35, 0], [-0.1, 0.26, 0], 0.05, primary);
+  }) as Hat,
+  khanhat: ((b, { primary }) => {
+    b.loftY([[0.06, 0.15, 0.15], [0.14, 0.165, 0.165]], (_, k) => tint([0.86, 0.83, 0.76], k % 2 ? 0.8 : 1.05), 11);
+    b.loftY([[0.13, 0.13, 0.13], [0.22, 0.1, 0.1], [0.34, 0.03, 0.03]], (_, k) => (k % 2 ? GOLD : primary), 10);
+    b.lathe(0, 0.33, 0, [[0.03, 0], [0.05, 0.035], [0.015, 0.07], [0.03, 0.09], [0, 0.14]], GOLD, 7);
+    for (const s of [-1, 1]) b.beam([0.02, 0.06, s * 0.14], [0.02, -0.12, s * 0.15], 0.028, GOLD);
+  }) as Hat,
+
+  // Maias
+  featherband: ((b, { primary, accent }) => {
+    skull(b, HAIR, 0.085, 0.108);
+    b.loftY([[0.1, 0.116, 0.116], [0.14, 0.114, 0.114]], accent, 10);
+    for (let i = 0; i < 4; i++) b.beam([-0.09, 0.13, (i - 1.5) * 0.045], [-0.17, 0.32, (i - 1.5) * 0.09], 0.034, i % 2 ? primary : [0.03, 0.4, 0.2]);
+  }) as Hat,
+  jaguar: ((b, { primary }) => {
+    const fur: Rgb = [0.66, 0.4, 0.1];
+    b.loftY([[-0.04, 0.125, 0.14, -0.03], [0.08, 0.124, 0.128, -0.01], [0.19, 0.09, 0.09], [0.23, 0.03, 0.03]], (row, k) => (((row * 3 + k) % 4) ? fur : DARK), 11);
+    b.box(0.1, 0.0, 0, 0.03, 0.105, 0.115, [0.46, 0.25, 0.13]);
+    b.box(0.13, 0.13, 0, 0.09, 0.06, 0.11, tint(fur, 1.2));
+    for (const s of [-1, 1]) {
+      b.box(0.14, 0.1, s * 0.035, 0.024, 0.035, 0.016, LINEN);
+      b.addFacetedCrown(v3(-0.01, 0.24, s * 0.075), 0.034, 0.04, 0, fur);
+    }
+    for (let i = 0; i < 5; i++) b.beam([-0.07, 0.18, (i - 2) * 0.035], [-0.17, 0.4 - Math.abs(i - 2) * 0.04, (i - 2) * 0.085], 0.036, i % 2 ? primary : [0.03, 0.42, 0.22]);
+  }) as Hat,
+  quetzal: ((b, { primary, accent }) => {
+    // Cocar de plumas de quetzal, com a máscara de jade
+    skull(b, HAIR, 0.06, 0.108);
+    b.loftY([[0.09, 0.125, 0.125], [0.18, 0.13, 0.13]], [0.05, 0.45, 0.3], 10);
+    b.box(0.13, 0.11, 0, 0.03, 0.08, 0.1, GOLD);
+    for (const s of [-1, 1]) b.box(0.148, 0.14, s * 0.025, 0.012, 0.02, 0.02, DARK);
+    for (let i = 0; i < 9; i++) {
+      const a = ((i - 4) / 4) * 1.25;
+      b.beam([-0.03, 0.16, Math.sin(a) * 0.09], [-0.1, 0.2 + Math.cos(a) * 0.36, Math.sin(a) * 0.38], 0.052, i % 3 === 0 ? accent : i % 3 === 1 ? [0.02, 0.4, 0.2] : primary);
+      b.beam([-0.1, 0.18 + Math.cos(a) * 0.34, Math.sin(a) * 0.36], [-0.19, 0.18 + Math.cos(a) * 0.44, Math.sin(a) * 0.46], 0.036, [0.03, 0.5, 0.28]);
+    }
+  }) as Hat,
+
+  // Mali
+  kufi: ((b, { primary, accent }) => {
+    b.loftY([[0.09, 0.112, 0.112], [0.18, 0.104, 0.104], [0.2, 0.06, 0.06]], (row, k) => ((row + k) % 2 ? primary : accent), 12);
+  }) as Hat,
+  quilted: ((b, { metal, primary, accent }) => {
+    // Capacete acolchoado da cavalaria do Sahel, com pluma
+    b.loftY([[-0.07, 0.135, 0.15, -0.025], [0.08, 0.124, 0.126, -0.008], [0.18, 0.1, 0.1], [0.23, 0.03, 0.03]], (_, k) => (k % 2 ? primary : tint(accent, 0.9)), 12);
+    b.box(0.1, 0.0, 0, 0.03, 0.1, 0.115, [0.2, 0.1, 0.05]);
+    b.loftY([[0.1, 0.13, 0.13], [0.13, 0.128, 0.128]], metal, 10);
+    plume(b, 0, 0.21, 0, 0.2, LINEN);
+  }) as Hat,
+  mansa: ((b, { primary }) => {
+    b.loftY([[0.08, 0.12, 0.12], [0.2, 0.14, 0.14], [0.24, 0.13, 0.13]], (_, k) => tint(GOLD, k % 2 ? 0.8 : 1.1), 12);
+    for (let i = 0; i < 6; i++) b.lathe(Math.cos(i * 1.047) * 0.115, 0.23, Math.sin(i * 1.047) * 0.115, [[0.03, 0], [0.02, 0.05], [0, 0.1]], GOLD, 6);
+    b.loftY([[0.23, 0.09, 0.09], [0.3, 0.06, 0.06], [0.33, 0.02, 0.02]], primary, 9);
+    for (const s of [-1, 1]) b.beam([0.01, 0.09, s * 0.12], [0.02, -0.08, s * 0.13], 0.03, GOLD);
+  }) as Hat,
+
+  // Otomanos
+  bork: ((b, { primary }) => {
+    // Börk do janízaro: feltro branco dobrado para trás, com placa de latão e penacho
+    b.loftY([[0.08, 0.116, 0.116], [0.13, 0.116, 0.116]], GOLD, 10);
+    b.loftY([[0.13, 0.108, 0.108], [0.3, 0.1, 0.1, -0.01], [0.36, 0.09, 0.1, -0.05]], LINEN, 10);
+    b.box(-0.15, 0.02, 0, 0.035, 0.34, 0.17, tint(LINEN, 0.92));
+    b.box(-0.09, 0.32, 0, 0.13, 0.04, 0.17, LINEN);
+    b.box(0.115, 0.1, 0, 0.022, 0.13, 0.05, GOLD);
+    plume(b, 0.12, 0.2, 0, 0.24, primary);
+  }) as Hat,
+  chichak: ((b, { metal, primary }) => {
+    aventail(b, tint(STEEL, 0.75));
+    b.loftY([[0.09, 0.122, 0.122], [0.16, 0.11, 0.11], [0.32, 0.02, 0.02]], (_, k) => tint(metal, k % 2 ? 0.75 : 1.15), 12);
+    b.box(0.12, 0.09, 0, 0.07, 0.018, 0.17, GOLD);
+    b.box(0.13, 0.03, 0, 0.016, 0.12, 0.024, GOLD);
+    b.loftY([[0.085, 0.127, 0.127], [0.105, 0.126, 0.126]], primary, 10);
+    b.beam([0, 0.3, 0], [0, 0.38, 0], 0.02, GOLD);
+  }) as Hat,
+  kavuk: ((b, { primary }) => {
+    // Grande turbante do sultão, com aigrettes
+    b.loftY([[0.07, 0.13, 0.13], [0.13, 0.19, 0.19], [0.24, 0.2, 0.2], [0.32, 0.15, 0.15]], (row, k) => tint([0.9, 0.88, 0.82], (row + k) % 2 ? 0.86 : 1.05), 12);
+    b.loftY([[0.31, 0.09, 0.09], [0.38, 0.07, 0.07], [0.4, 0.02, 0.02]], primary, 10);
+    b.box(0.19, 0.17, 0, 0.03, 0.07, 0.06, GOLD);
+    for (const z of [-0.03, 0.03]) plume(b, 0.17, 0.23, z, 0.24, [0.07, 0.06, 0.06]);
+  }) as Hat,
+
+  // Inglaterra
+  kettle: ((b, { metal, primary }) => {
+    skull(b, metal, 0.1, 0.112);
+    b.loftY([[0.085, 0.19, 0.19], [0.1, 0.18, 0.18], [0.115, 0.112, 0.112]], tint(metal, 1.12), 12);
+    b.box(0, 0.2, 0, 0.2, 0.024, 0.02, tint(metal, 0.8));
+    b.loftY([[0.11, 0.115, 0.115], [0.13, 0.113, 0.113]], primary, 10);
+  }) as Hat,
+  hood: ((b, { primary }) => {
+    b.loftY([[-0.06, 0.15, 0.17, -0.02], [0.02, 0.118, 0.122, -0.015], [0.12, 0.118, 0.118, -0.008], [0.2, 0.08, 0.08, -0.01], [0.23, 0.02, 0.02, -0.03]], (_, k) => tint(primary, k % 2 ? 0.85 : 1.08), 10);
+    b.box(0.1, 0.0, 0, 0.03, 0.12, 0.115, [0.66, 0.42, 0.3]);
+    b.beam([-0.06, 0.2, 0], [-0.19, 0.1, 0], 0.05, primary);
+  }) as Hat,
+  tricorne: ((b, { accent }) => {
+    skull(b, LINEN, 0.05, 0.108);
+    b.loftY([[0.12, 0.11, 0.11], [0.19, 0.09, 0.09]], [0.05, 0.045, 0.045], 9);
+    for (let i = 0; i < 3; i++) {
+      const [p, q] = [i * 2.094, (i + 1) * 2.094];
+      const at = (a: number, y: number): [number, number, number] => [Math.cos(a) * 0.2, y, Math.sin(a) * 0.2];
+      b.beam(at(p, 0.14), at(q, 0.14), 0.05, [0.06, 0.055, 0.055]);
+      b.beam(at(p, 0.17), at(q, 0.17), 0.02, accent);
+    }
+    b.box(-0.12, -0.04, 0, 0.03, 0.12, 0.03, tint(LINEN, 0.9));
+  }) as Hat,
+  closedcrown: ((b) => {
+    // Coroa de Santo Eduardo: arcos, cruzes e o gorro púrpura
+    b.loftY([[-0.03, 0.112, 0.125, -0.03], [0.09, 0.11, 0.112]], [0.3, 0.16, 0.06], 9);
+    b.box(0.1, 0.0, 0, 0.03, 0.1, 0.11, [0.66, 0.42, 0.3]);
+    b.loftY([[0.12, 0.112, 0.112], [0.21, 0.1, 0.1], [0.25, 0.04, 0.04]], [0.24, 0.03, 0.16], 10);
+    b.loftY([[0.09, 0.124, 0.124], [0.095, 0.132, 0.132], [0.14, 0.128, 0.128]], (row, k) => (row === 1 && k % 3 === 0 ? RED : GOLD), 12);
+    for (let i = 0; i < 4; i++) {
+      const [x, z] = [Math.cos(i * 1.571) * 0.125, Math.sin(i * 1.571) * 0.125];
+      b.beam([x, 0.13, z], [x * 0.9, 0.24, z * 0.9], 0.03, GOLD);
+      b.beam([x * 0.9, 0.235, z * 0.9], [0, 0.28, 0], 0.026, GOLD);
+      b.box(x, 0.17, z, 0.05, 0.022, 0.05, GOLD);
+    }
+    b.addFacetedCrown(v3(0, 0.3, 0), 0.026, 0.026, 0, GOLD);
+    b.box(0, 0.32, 0, 0.016, 0.06, 0.016, GOLD);
+    b.box(0, 0.34, 0, 0.016, 0.016, 0.05, GOLD);
+  }) as Hat,
+
+  // Khmer
+  topcloth: ((b, { primary, accent }) => {
+    skull(b, HAIR, 0.085, 0.106);
+    b.loftY([[0.09, 0.114, 0.114], [0.125, 0.113, 0.113]], (_, k) => (k % 2 ? primary : accent), 10);
+    b.lathe(0, 0.2, 0, [[0.045, 0], [0.05, 0.03], [0.02, 0.07]], HAIR, 7);
+  }) as Hat,
+  lotushelm: ((b, { metal, primary }) => {
+    b.loftY([[-0.02, 0.122, 0.13, -0.02], [0.09, 0.12, 0.12], [0.17, 0.1, 0.1]], metal, 10);
+    b.box(0.1, 0.0, 0, 0.03, 0.1, 0.115, [0.42, 0.23, 0.12]);
+    for (const [i, r] of [0.1, 0.078, 0.052].entries()) b.lathe(0, 0.16 + i * 0.05, 0, [[r, 0], [r * 1.15, 0.018], [r * 0.7, 0.055]], i % 2 ? primary : GOLD, 9);
+    b.lathe(0, 0.3, 0, [[0.024, 0], [0, 0.09]], GOLD, 6);
+  }) as Hat,
+  mokot: ((b, { primary }) => {
+    // Diadema e torre de ouro em anéis
+    b.loftY([[0.07, 0.124, 0.124], [0.12, 0.13, 0.13], [0.15, 0.118, 0.118]], GOLD, 11);
+    for (let i = 0; i < 5; i++) b.lathe(0, 0.14 + i * 0.058, 0, [[0.1 - i * 0.017, 0], [0.108 - i * 0.017, 0.02], [0.07 - i * 0.012, 0.06]], i % 2 ? tint(GOLD, 0.82) : GOLD, 10);
+    b.lathe(0, 0.43, 0, [[0.026, 0], [0.012, 0.08], [0, 0.17]], GOLD, 6);
+    for (const s of [-1, 1]) {
+      b.beam([0, 0.1, s * 0.125], [-0.03, 0.27, s * 0.165], 0.04, GOLD);
+      b.box(0.02, -0.02, s * 0.112, 0.03, 0.09, 0.022, GOLD);
+    }
+    b.box(0.13, 0.09, 0, 0.02, 0.05, 0.04, primary);
   }) as Hat,
   headcloth: ((b, { primary }) => {
     b.loftY([[0.08, 0.116, 0.116], [0.17, 0.1, 0.1], [0.215, 0.03, 0.03]], LINEN, 9);
@@ -291,6 +592,37 @@ export const SHIELDS = {
         b.plate(polygon(0.022, 6), Math.cos(a) * 0.12, Math.sin(a) * 0.12, 0.024, 0.02, GOLD);
       }
       b.plate(polygon(0.035, 6), 0, 0, 0.035, 0.03, GOLD);
+    });
+  },
+  /** Escudo de tábuas viking, com umbo de ferro e gomos pintados. */
+  planks(b: Builder, { primary, accent }: Colors): void {
+    b.at(0, 0, 0, QUARTER, () => {
+      b.slab(polygon(0.21, 14), 0, 0, 0, 0.026, LEATHER, tint(WOOD, 1.5));
+      for (let i = 0; i < 8; i++) {
+        const at = (a: number): [number, number] => [Math.cos(a) * 0.192, Math.sin(a) * 0.192];
+        b.plate([[0, 0], at((i / 8) * Math.PI * 2), at(((i + 0.5) / 8) * Math.PI * 2), at(((i + 1) / 8) * Math.PI * 2)], 0, 0, 0.01, 0.008, i % 2 ? primary : accent);
+      }
+      b.plate(polygon(0.062, 8), 0, 0, 0.036, 0.03, STEEL);
+    });
+  },
+  /** Chimalli: disco de mosaico com franja de plumas. */
+  chimalli(b: Builder, { primary, accent }: Colors): void {
+    b.at(0, 0, 0, QUARTER, () => {
+      for (let i = 0; i < 7; i++) b.beam([(i - 3) * 0.045, -0.12, -0.012], [(i - 3) * 0.055, -0.34 + Math.abs(i - 3) * 0.02, -0.012], 0.036, i % 2 ? [0.03, 0.42, 0.22] : accent);
+      b.slab(polygon(0.175, 12), 0, 0, 0, 0.026, GOLD, tint(WOOD, 1.5));
+      b.plate(polygon(0.15, 12), 0, 0, 0.01, 0.01, primary);
+      for (let i = 0; i < 6; i++) b.beam([Math.cos(i * 1.047) * 0.05, Math.sin(i * 1.047) * 0.05, 0.014], [Math.cos(i * 1.047) * 0.13, Math.sin(i * 1.047) * 0.13, 0.014], 0.03, accent);
+      b.plate(polygon(0.05, 8), 0, 0, 0.024, 0.02, [0.05, 0.45, 0.3]);
+    });
+  },
+  /** Escudo inglês em ponta, com a cruz. */
+  heater(b: Builder, { primary, accent }: Colors): void {
+    b.at(0, 0, 0, QUARTER, () => {
+      const outline = (k: number): [number, number][] => [[0, -0.24 * k], [0.12 * k, -0.06 * k], [0.15 * k, 0.18 * k], [-0.15 * k, 0.18 * k], [-0.12 * k, -0.06 * k]];
+      b.slab(outline(1), 0, 0, 0.012, 0.03, accent, tint(WOOD, 1.5));
+      b.plate(outline(0.86), 0, 0, 0.02, 0.01, primary);
+      b.box(0, -0.17, 0.02, 0.045, 0.32, 0.012, accent);
+      b.box(0, 0.03, 0.02, 0.25, 0.045, 0.012, accent);
     });
   },
   tiger(b: Builder, { primary, accent }: Colors): void {
@@ -393,6 +725,62 @@ export const WEAPONS = {
     b.box(0.075, 0.57, 0, 0.12, 0.16, 0.022, tint(metal, 1.3));
     b.beam([-0.01, 0.65, 0], [-0.1, 0.62, 0], 0.03, metal);
     b.lathe(0, 0.45, 0, [[0.05, 0], [0.022, 0.09]], primary, 6);
+  },
+  /** Machado dinamarquês de lâmina larga. */
+  daneaxe(b: Builder, { metal, primary }: Colors): void {
+    b.beam([-0.04, -0.36, 0], [0.1, 0.5, 0], 0.03, tint(WOOD, 1.5));
+    b.box(0.13, 0.4, 0, 0.09, 0.07, 0.026, metal);
+    b.at(0.17, 0.36, 0, 0, () => b.slab([[0, 0.03], [0.09, -0.07], [0.12, 0.06], [0.09, 0.2], [0, 0.11]], 0, 0, 0.012, 0.024, tint(metal, 1.4)));
+    b.beam([-0.02, -0.2, 0], [0.0, -0.08, 0], 0.042, primary);
+  },
+  axe(b: Builder, { metal }: Colors): void {
+    b.beam([0, -0.14, 0], [0.12, 0.3, 0], 0.03, tint(WOOD, 1.5));
+    b.at(0.13, 0.22, 0, 0, () => b.slab([[0, 0.02], [0.08, -0.05], [0.1, 0.05], [0.08, 0.13], [0, 0.08]], 0, 0, 0.012, 0.024, tint(metal, 1.4)));
+  },
+  katana(b: Builder, { metal, primary }: Colors): void {
+    b.beam([-0.06, -0.12, 0], [0.01, 0.02, 0], 0.03, primary);
+    b.cylinder(0.012, 0.015, 0, 0.036, 0.014, GOLD, 8);
+    path(b, [[0.01, 0.03, 0], [0.1, 0.19, 0], [0.23, 0.35, 0], [0.38, 0.46, 0]], 0.026, tint(metal, 1.6));
+  },
+  /** Naginata: lâmina curva na ponta de uma haste. */
+  naginata(b: Builder, { metal, primary }: Colors): void {
+    b.beam([0, -0.44, 0], [0, 0.52, 0], 0.028, [0.12, 0.05, 0.03]);
+    b.cylinder(0, 0.5, 0, 0.034, 0.03, GOLD, 8);
+    path(b, [[0, 0.53, 0], [0.02, 0.68, 0], [0.09, 0.82, 0]], 0.034, tint(metal, 1.5));
+    b.box(0, 0.4, 0, 0.04, 0.08, 0.04, primary);
+  },
+  /** Macuahuitl: clava com lâminas de obsidiana. */
+  macuahuitl(b: Builder, { primary }: Colors): void {
+    b.beam([-0.04, -0.1, 0], [0.04, 0.06, 0], 0.03, tint(WOOD, 1.4));
+    b.beam([0.04, 0.05, 0], [0.24, 0.42, 0], 0.062, tint(WOOD, 1.9));
+    for (let i = 0; i < 5; i++) {
+      const [x, y] = [0.06 + i * 0.044, 0.09 + i * 0.081];
+      b.beam([x - 0.035, y + 0.018, 0], [x - 0.055, y + 0.03, 0], 0.045, [0.05, 0.06, 0.07]);
+      b.beam([x + 0.035, y - 0.018, 0], [x + 0.055, y - 0.03, 0], 0.045, [0.05, 0.06, 0.07]);
+    }
+    b.beam([-0.045, -0.11, 0], [-0.08, -0.2, 0], 0.026, primary);
+  },
+  /** Atlatl: propulsor com o dardo pronto para o arremesso. */
+  atlatl(b: Builder, { primary, accent }: Colors): void {
+    b.beam([-0.2, 0.02, 0], [0.04, 0.04, 0], 0.034, tint(WOOD, 1.3));
+    b.beam([-0.22, 0.07, 0], [0.5, 0.16, 0], 0.02, tint(WOOD, 2));
+    b.beam([0.49, 0.158, 0], [0.6, 0.172, 0], 0.036, [0.05, 0.06, 0.07]);
+    for (const s of [-1, 1]) b.box(-0.17, 0.06, s * 0.018, 0.1, 0.045, 0.01, s > 0 ? primary : accent);
+  },
+  /** Arco longo de teixo, mais alto que o arqueiro. */
+  longbow(b: Builder, { primary }: Colors): void {
+    path(b, [[-0.06, -0.5, 0], [0.04, -0.34, 0], [0.09, -0.14, 0], [0.1, 0, 0], [0.09, 0.14, 0], [0.04, 0.34, 0], [-0.06, 0.5, 0]], 0.03, [0.5, 0.26, 0.09]);
+    b.box(0.095, -0.05, 0, 0.042, 0.1, 0.042, primary);
+    path(b, [[-0.06, -0.5, 0], [-0.19, 0, 0], [-0.06, 0.5, 0]], 0.009, LINEN);
+    b.beam([-0.21, 0, 0], [0.28, 0, 0], 0.014, tint(WOOD, 2));
+    b.beam([0.27, 0, 0], [0.35, 0, 0], 0.028, IRON);
+    b.box(-0.17, -0.03, 0, 0.08, 0.06, 0.01, LINEN);
+  },
+  /** Dardo leve, pronto para o arremesso. */
+  javelin(b: Builder, { metal, primary }: Colors): void {
+    b.beam([-0.36, 0.04, 0], [0.36, 0.16, 0], 0.024, tint(WOOD, 1.7));
+    b.beam([0.35, 0.158, 0], [0.47, 0.178, 0], 0.036, metal);
+    b.box(-0.02, 0.075, 0, 0.09, 0.034, 0.034, primary);
   },
   musket(b: Builder, { primary, metal }: Colors): void {
     b.beam([-0.2, -0.05, 0], [-0.02, 0.02, 0], 0.062, tint(WOOD, 1.4));

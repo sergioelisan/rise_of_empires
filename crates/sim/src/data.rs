@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -7,6 +8,7 @@ const DEFAULT_BUILDINGS_RON: &str = include_str!("../../../data/buildings.ron");
 const DEFAULT_TECHS_RON: &str = include_str!("../../../data/techs.ron");
 const DEFAULT_NATIONS_RON: &str = include_str!("../../../data/nations.ron");
 const DEFAULT_CITIES_RON: &str = include_str!("../../../data/cities.ron");
+const DEFAULT_LEADERS_RON: &str = include_str!("../../../data/leaders.ron");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum ResourceKind {
@@ -105,6 +107,17 @@ pub enum UnitClass {
     Siege,
     Naval,
     Air,
+    /// Carruagem de suprimentos: não luta, só protege as tropas do atrito.
+    Supply,
+    /// Carruagem de comércio: não luta, leva mercadorias entre dois mercados (ver `trade.rs`).
+    Trade,
+}
+
+impl UnitClass {
+    /// Quem trabalha para a economia e não faz parte do exército.
+    pub fn isCivilian(self) -> bool {
+        matches!(self, Self::Citizen | Self::Trade)
+    }
 }
 
 /// Domínio de deslocamento da unidade (terra, água ou voo livre).
@@ -127,7 +140,7 @@ pub enum FormationKind {
 impl FormationKind {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Box => "Caixa",
+            Self::Box => "Quadrado",
             Self::Line => "Linha",
             Self::Wedge => "Cunha",
         }
@@ -149,6 +162,12 @@ pub enum TechEffect {
     AttritionReductionPct(i32),
     BorderRadiusBonus(u32),
     EnemyAttritionPct(i32),
+    /// Fé, pesquisada no Templo: vida de todas as unidades e atrito dos invasores, em %.
+    Faith { hpPct: i32, attritionPct: i32 },
+    /// Comando, pesquisado no Castelo: soma ao que os Generais dão às tropas deles.
+    Command { troops: u32, hpPct: i32, attritionPct: i32, speedPct: i32 },
+    /// Pesquisado onde a tropa é treinada: ataque, em %, e pontos de armadura de uma só classe.
+    Troops { class: UnitClass, attackPct: i32, armor: i32 },
     CommerceCapBonus(i32),
     GatherRatePct(i32),
     /// Coleta de um só recurso; o limite de coleta dele sobe na mesma proporção.
@@ -156,6 +175,21 @@ pub enum TechEffect {
     TechDiscountPct(i32),
     VisionBonus(u32),
     RevealMap,
+}
+
+/// O que um General ou Imperador dá às tropas do grupo dele que estão por perto, e a ele mesmo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommandAura {
+    /// Alcance do comando, em tiles.
+    pub radius: u32,
+    /// Quantas unidades ele comanda.
+    pub troops: u32,
+    pub hpPct: i32,
+    /// Quanto o atrito em solo inimigo diminui, em %.
+    pub attritionPct: i32,
+    pub speedPct: i32,
+    #[serde(default)]
+    pub armor: i32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -176,7 +210,53 @@ pub struct UnitDef {
     pub attackCooldownTicks: u32,
     pub visionTiles: u32,
     pub trainTicks: u32,
+    /// Raio, em tiles, em que a unidade livra do atrito as tropas do mesmo império.
+    #[serde(default)]
+    pub supplyRadius: u32,
+    /// Preenchido em quem comanda: General e Imperador.
+    #[serde(default)]
+    pub command: Option<CommandAura>,
+    /// Quantas o império pode ter por construção que as treina; 0 é sem limite.
+    #[serde(default)]
+    pub maxPerTrainer: u32,
+    /// Não se treina: a construção cria uma, de graça, sempre que o império não tiver nenhuma.
+    #[serde(default)]
+    pub automatic: bool,
     pub cost: ResourceBundle,
+}
+
+/// O que uma construção principal ativa dá ao império inteiro.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EmpireBonus {
+    /// Coleta de todos os recursos, em %.
+    pub gatherPct: i32,
+    /// Coleta do recurso que ela mesma produz, em %, além de `gatherPct`.
+    pub resourcePct: i32,
+    /// Limite de coleta de todos os recursos, por minuto.
+    pub commerceCap: i32,
+    /// Limite de coleta do recurso que ela mesma produz, por minuto, além de `commerceCap`.
+    pub resourceCap: i32,
+    /// Vida de todas as unidades, em %.
+    pub hpPct: i32,
+    /// Ataque das tropas, em %.
+    pub attackPct: i32,
+    /// Atrito dos invasores, em %.
+    pub attritionPct: i32,
+    /// Tiles somados ao alcance de todas as cidades.
+    pub borderRadius: u32,
+}
+
+/// Tamanho de uma cidade, dado pela variedade de construções dela.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CitySize {
+    pub name: String,
+    /// Quantos tipos diferentes de construção pronta ela precisa ter, sem o Centro Urbano.
+    pub minKinds: u32,
+    /// Vida do Centro Urbano, em % da de base.
+    pub hpPct: i32,
+    /// Quantas construções de cada tipo ela sustenta; as que não estão aqui não dependem do tamanho.
+    pub limits: BTreeMap<String, u32>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -191,20 +271,57 @@ pub struct BuildingDef {
     pub buildTicks: u32,
     pub visionTiles: u32,
     pub borderRadius: u32,
+    /// Tiles somados ao alcance da cidade a que pertence (Templo). Só vale uma por cidade.
+    #[serde(default)]
+    pub cityRadiusBonus: u32,
     /// Raio do Centro Urbano que é a capital do império.
     #[serde(default)]
     pub capitalBorderRadius: u32,
     pub isCityCenter: bool,
+    /// Tamanhos por que o Centro Urbano passa, do menor ao maior.
+    #[serde(default)]
+    pub citySizes: Vec<CitySize>,
     pub isWonder: bool,
+    /// Construção principal: só uma ativa por império. Conquistada, muda de mãos desativada.
+    #[serde(default)]
+    pub isPrincipal: bool,
+    /// O Palácio Imperial: a cidade dele é a capital.
+    #[serde(default)]
+    pub isPalace: bool,
+    /// O que ela dá ao império inteiro enquanto está ativa.
+    #[serde(default)]
+    pub empire: EmpireBonus,
+    /// Quanto as construções da cidade dela sofrem a menos de dano, em %.
+    #[serde(default)]
+    pub protectionPct: i32,
+    /// Alcance da cura, em tiles; 0 não cura.
+    #[serde(default)]
+    pub healRadius: u32,
+    /// Vida que devolve às unidades a cada 2 segundos; às construções, o dobro.
+    #[serde(default)]
+    pub healAmount: i32,
+    /// Construção comum cujo trabalho ela também faz: conta como um Mercado ou uma Universidade para o
+    /// ponto de encontro automático e para quem procura vaga.
+    #[serde(default)]
+    pub worksAs: Option<String>,
     /// Só dentro do próprio império. Sem isso, vale qualquer lugar fora do território inimigo, com
     /// rendimento menor longe das cidades.
     pub requiresBorder: bool,
     /// Se verdadeiro (Estaleiro), deve ser posicionado próximo a um tile de água.
     #[serde(default)]
     pub requiresShore: bool,
+    /// Se verdadeiro (Mina de Ferro), deve ser posicionado ao pé de uma montanha.
+    #[serde(default)]
+    pub requiresMountain: bool,
+    /// Se verdadeiro (Madeireira), deve ser posicionado na borda de uma floresta.
+    #[serde(default)]
+    pub requiresForest: bool,
     /// Se verdadeiro, tem uma fila de pesquisas: as `TechDef` cujo `building` é este.
     #[serde(default)]
     pub researches: bool,
+    /// Outras construções cujas pesquisas ela também faz; com a Biblioteca entre elas, avança de era.
+    #[serde(default)]
+    pub researchesFor: Vec<String>,
     /// Recurso que esta construção beneficia nos produtores da mesma cidade (ex.: Moinho e fazendas).
     #[serde(default)]
     pub boosts: Option<ResourceKind>,
@@ -217,12 +334,20 @@ pub struct BuildingDef {
     pub producesResource: Option<ResourceKind>,
     pub baseGatherRate: i32,
     pub maxWorkers: u32,
-    /// Limite máximo desta edificação por cidade controlada (ex.: 5 Fazendas, 1 Mercado, 1 Templo, 1 Universidade).
+    /// Limite máximo desta edificação por cidade controlada (ex.: 1 Mercado, 1 Templo, 1 Universidade). As que
+    /// dependem do tamanho da cidade estão em `citySizes`.
     pub maxPerCity: Option<u32>,
     pub attack: i32,
     pub attackRangeHundredths: i32,
     pub attackCooldownTicks: u32,
     pub cost: ResourceBundle,
+}
+
+impl BuildingDef {
+    /// Se aqui se fazem as pesquisas próprias da construção `building`.
+    pub fn hosts(&self, building: &str) -> bool {
+        self.id == building || self.researchesFor.iter().any(|b| b == building)
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -268,6 +393,16 @@ pub struct TechDef {
     pub borderBonus: u32,
 }
 
+/// O que um povo dá a uma classe de tropa, em %.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NationTroops {
+    pub class: UnitClass,
+    #[serde(default)]
+    pub hpPct: i32,
+    #[serde(default)]
+    pub attackPct: i32,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct NationDef {
     pub id: String,
@@ -276,6 +411,13 @@ pub struct NationDef {
     pub primaryColorRgb: (u8, u8, u8),
     pub accentColorRgb: (u8, u8, u8),
     pub uniqueUnitId: String,
+    /// Nome do General neste povo.
+    pub generalTitle: String,
+    /// Título do Imperador neste povo.
+    pub emperorTitle: String,
+    /// Como este povo chama certas construções, pelo id; as outras usam o nome comum.
+    #[serde(default)]
+    pub buildingNames: BTreeMap<String, String>,
     pub borderRadiusBonus: u32,
     pub foodGatherBonusPct: i32,
     pub knowledgeGatherBonusPct: i32,
@@ -286,6 +428,41 @@ pub struct NationDef {
     pub attritionReductionPct: i32,
     pub citizenTrainSpeedBonusPct: i32,
     pub extraStartingCitizens: u32,
+    #[serde(default)]
+    pub woodGatherBonusPct: i32,
+    #[serde(default)]
+    pub metalGatherBonusPct: i32,
+    #[serde(default)]
+    pub wealthGatherBonusPct: i32,
+    /// Vida e ataque de classes de tropa, além de `infantryHpBonusPct`.
+    #[serde(default)]
+    pub troops: Vec<NationTroops>,
+    /// Treino mais rápido de tudo o que não é cidadão.
+    #[serde(default)]
+    pub militaryTrainSpeedBonusPct: i32,
+    #[serde(default)]
+    pub buildSpeedBonusPct: i32,
+}
+
+impl NationDef {
+    /// Vida e ataque, em %, que o povo soma a uma classe de tropa.
+    pub fn troopBonus(&self, class: UnitClass) -> (i32, i32) {
+        let infantryHp = if class == UnitClass::Infantry { self.infantryHpBonusPct } else { 0 };
+        self.troops
+            .iter()
+            .filter(|t| t.class == class)
+            .fold((infantryHp, 0), |(hp, attack), t| (hp + t.hpPct, attack + t.attackPct))
+    }
+
+    pub fn gatherBonusPct(&self, resource: ResourceKind) -> i32 {
+        match resource {
+            ResourceKind::Food => self.foodGatherBonusPct,
+            ResourceKind::Wood => self.woodGatherBonusPct,
+            ResourceKind::Metal => self.metalGatherBonusPct,
+            ResourceKind::Wealth => self.wealthGatherBonusPct,
+            ResourceKind::Knowledge => self.knowledgeGatherBonusPct,
+        }
+    }
 }
 
 /// Nomes que as cidades de uma civilização podem receber.
@@ -295,6 +472,20 @@ pub struct CityNames {
     pub capital: String,
     pub cities: Vec<String>,
     pub villages: Vec<String>,
+}
+
+/// Personagem histórico que pode assumir como Imperador.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Leader {
+    pub name: String,
+    /// O feito que o tornou marcante.
+    pub deed: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NationLeaders {
+    pub nation: String,
+    pub leaders: Vec<Leader>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -336,6 +527,7 @@ pub struct GameData {
     pub nations: Vec<NationDef>,
     pub wonders: Vec<WonderDef>,
     pub cityNames: Vec<CityNames>,
+    pub leaders: Vec<NationLeaders>,
 }
 
 impl GameData {
@@ -365,6 +557,7 @@ impl GameData {
             DEFAULT_TECHS_RON,
             DEFAULT_NATIONS_RON,
             DEFAULT_CITIES_RON,
+            DEFAULT_LEADERS_RON,
         )
         .expect("dados RON embutidos devem ser válidos")
     }
@@ -380,6 +573,7 @@ impl GameData {
             &read("techs.ron")?,
             &read("nations.ron")?,
             &read("cities.ron")?,
+            &read("leaders.ron")?,
         )
     }
 
@@ -389,6 +583,7 @@ impl GameData {
         techsRon: &str,
         nationsRon: &str,
         citiesRon: &str,
+        leadersRon: &str,
     ) -> Result<Self, String> {
         let units: Vec<UnitDef> =
             ron::from_str(unitsRon).map_err(|e| format!("erro em units.ron: {e}"))?;
@@ -400,6 +595,8 @@ impl GameData {
             ron::from_str(nationsRon).map_err(|e| format!("erro em nations.ron: {e}"))?;
         let cityNames =
             ron::from_str(citiesRon).map_err(|e| format!("erro em cities.ron: {e}"))?;
+        let leaders =
+            ron::from_str(leadersRon).map_err(|e| format!("erro em leaders.ron: {e}"))?;
         Ok(Self {
             units,
             buildings,
@@ -408,6 +605,7 @@ impl GameData {
             nations: nationsFile.nations,
             wonders: nationsFile.wonders,
             cityNames,
+            leaders,
         })
     }
 
@@ -417,6 +615,11 @@ impl GameData {
 
     pub fn building(&self, id: &str) -> Option<&BuildingDef> {
         self.buildings.iter().find(|b| b.id == id)
+    }
+
+    /// Tipo de trabalho de uma construção: o Fórum emprega mercadores como um Mercado.
+    pub fn jobOf<'a>(&'a self, kind: &'a str) -> &'a str {
+        self.building(kind).and_then(|b| b.worksAs.as_deref()).unwrap_or(kind)
     }
 
     pub fn age(&self, index: u8) -> Option<&AgeDef> {
@@ -436,8 +639,11 @@ impl GameData {
     }
 
     /// Nome da unidade adaptado à era atual (para unidades genéricas) ou nome próprio da unidade única.
-    pub fn unitDisplayName<'a>(&'a self, unitId: &'a str, age: u8) -> &'a str {
+    pub fn unitDisplayName<'a>(&'a self, unitId: &'a str, nationId: &str, age: u8) -> &'a str {
         let Some(def) = self.unit(unitId) else { return unitId };
+        if def.command.is_some() {
+            return self.nation(nationId).map_or(&def.name, |n| if def.automatic { &n.emperorTitle } else { &n.generalTitle });
+        }
         if def.nationOnly.is_some() || def.class == UnitClass::Citizen {
             return &def.name;
         }
@@ -448,7 +654,7 @@ impl GameData {
             UnitClass::Cavalry => &ageDef.cavalryTitle,
             UnitClass::Siege => &ageDef.siegeTitle,
             UnitClass::Air if age >= 3 => "Biplano",
-            UnitClass::Citizen | UnitClass::Naval | UnitClass::Air => &def.name,
+            UnitClass::Citizen | UnitClass::Naval | UnitClass::Air | UnitClass::Supply | UnitClass::Trade => &def.name,
         }
     }
 
@@ -458,6 +664,7 @@ impl GameData {
             .iter()
             .filter(|u| {
                 u.trainedAt == buildingId
+                    && !u.automatic
                     && u.minAge <= age
                     && u.nationOnly.as_deref().is_none_or(|n| n == nationId)
             })
@@ -488,7 +695,54 @@ mod tests {
         for tech in &data.techs {
             assert!(data.building(&tech.building).is_some_and(|b| b.researches), "{}", tech.id);
         }
-        assert_eq!(data.nations.len(), 5);
+        // As principais: a Grande Biblioteca faz todas as pesquisas, e o Templo Supremo, as do Templo.
+        let principals: Vec<_> = data.buildings.iter().filter(|b| b.isPrincipal).map(|b| b.id.as_str()).collect();
+        assert_eq!(principals, ["palace", "forum", "grand_library", "supreme_temple", "academy"]);
+        assert!(data.techs.iter().all(|t| data.building("grand_library").unwrap().hosts(&t.building)));
+        assert!(data.building("supreme_temple").unwrap().hosts("temple"));
+        for b in &data.buildings {
+            assert!(b.researchesFor.iter().chain(&b.worksAs).all(|id| data.building(id).is_some()), "{}", b.id);
+            assert!(b.isPrincipal || b.empire == EmpireBonus::default(), "{}", b.id);
+        }
+        for nation in &data.nations {
+            assert!(nation.buildingNames.keys().all(|id| data.building(id).is_some()), "{}", nation.id);
+            assert!(nation.buildingNames.contains_key("forum"), "{}", nation.id);
+        }
+        // O Templo tem um nível de fé por era.
+        let faith: Vec<_> = data.techs.iter().filter(|t| t.building == "temple").collect();
+        assert_eq!(faith.iter().map(|t| t.minAge).collect::<Vec<_>>(), [0, 1, 2, 3]);
+        assert!(faith.iter().all(|t| matches!(t.effect, TechEffect::Faith { .. })));
+        // O Castelo tem um nível de comando por era, a partir da Clássica.
+        let command: Vec<_> = data.techs.iter().filter(|t| t.building == "castle").collect();
+        assert_eq!(command.iter().map(|t| t.minAge).collect::<Vec<_>>(), [1, 2, 3]);
+        assert!(command.iter().all(|t| matches!(t.effect, TechEffect::Command { .. })));
+        // Cada construção militar melhora só tropas que ela mesma treina, a partir da era em que aparece.
+        for id in ["barracks", "stable", "siege_workshop", "dock", "airfield"] {
+            let techs: Vec<_> = data.techs.iter().filter(|t| t.building == id).collect();
+            for u in data.units.iter().filter(|u| u.trainedAt == id && u.attack > 0) {
+                let ages: Vec<_> = techs
+                    .iter()
+                    .filter(|t| matches!(t.effect, TechEffect::Troops { class, .. } if class == u.class))
+                    .map(|t| t.minAge)
+                    .collect();
+                assert_eq!(ages, (data.building(id).unwrap().minAge..4).collect::<Vec<_>>(), "{}", u.id);
+            }
+            for t in techs {
+                let TechEffect::Troops { class, .. } = t.effect else { panic!("{}", t.id) };
+                assert!(data.units.iter().any(|u| u.trainedAt == id && u.class == class), "{}", t.id);
+            }
+        }
+        let titles: std::collections::BTreeSet<_> =
+            data.nations.iter().map(|n| data.unitDisplayName("general", &n.id, 1)).collect();
+        assert_eq!(titles.len(), data.nations.len());
+        assert_eq!(data.unitDisplayName("general", "roma", 1), "Centurião");
+        assert_eq!(data.unitDisplayName("emperor", "egito", 1), "Faraó");
+        for nation in &data.nations {
+            let leaders = &data.leaders.iter().find(|l| l.nation == nation.id).expect("sem líderes").leaders;
+            let names: std::collections::BTreeSet<_> = leaders.iter().map(|l| &l.name).collect();
+            assert!(names.len() >= 20 && names.len() == leaders.len(), "líderes repetidos em {}", nation.id);
+        }
+        assert_eq!(data.nations.len(), 15);
         assert_eq!(data.wonders.len(), 5);
 
         // Toda nação referencia uma unidade única existente.
@@ -520,7 +774,16 @@ mod tests {
             assert!(c.wood > 0 && c.food == 0 && c.metal == 0 && c.wealth == 0 && c.knowledge == 0);
         }
         assert_eq!(data.building("farm").unwrap().maxWorkers, 1);
-        assert_eq!(data.building("farm").unwrap().maxPerCity, Some(5));
+        // Quanto maior a cidade, mais vida e mais lugares; o tamanho menor é o de base.
+        let sizes = &data.building("city_center").unwrap().citySizes;
+        let rows: Vec<_> = sizes
+            .iter()
+            .map(|s| (s.minKinds, s.hpPct, ["farm", "lumber_camp", "mine"].map(|k| s.limits[k])))
+            .collect();
+        assert_eq!(rows, [(0, 100, [3, 1, 1]), (5, 150, [5, 2, 2]), (8, 200, [6, 3, 3])]);
+        for id in sizes.iter().flat_map(|s| s.limits.keys()) {
+            assert!(data.building(id).is_some_and(|b| b.maxPerCity.is_none()), "{id}");
+        }
         assert_eq!(data.building("market").unwrap().maxPerCity, Some(1));
         assert_eq!(data.building("temple").unwrap().maxPerCity, Some(1));
         assert_eq!(data.building("library").unwrap().maxPerCity, Some(1));

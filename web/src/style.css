@@ -1,4 +1,17 @@
 /* Tema: Inglaterra vitoriana. Mogno e latão nos comandos, papel impresso em tudo que se lê. */
+/* Texto corrido: Alegreya Sans, sem serifa e de traço caligráfico, 8% maior porque suas minúsculas são baixas. */
+@font-face {
+  font-family: "Alegreya Sans"; font-weight: 500; font-display: swap; size-adjust: 108%;
+  src: url("@fontsource/alegreya-sans/files/alegreya-sans-latin-500-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Alegreya Sans"; font-weight: 500; font-style: italic; font-display: swap; size-adjust: 108%;
+  src: url("@fontsource/alegreya-sans/files/alegreya-sans-latin-500-italic.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Alegreya Sans"; font-weight: 800; font-display: swap; size-adjust: 108%;
+  src: url("@fontsource/alegreya-sans/files/alegreya-sans-latin-800-normal.woff2") format("woff2");
+}
 :root {
   --ink: #2b1a10;
   --ink-soft: #644a34;
@@ -12,8 +25,11 @@
   --mahogany-dark: #22100a;
   --oxblood: #7a1f1c;
   --green: #21402f;
+  --text: "Alegreya Sans", "Trebuchet MS", sans-serif;
+  /* Só para títulos grandes: em letra miúda, use `--text`. */
   --title: "Playfair Display SC", Georgia, serif;
-  --atlas: 229px;
+  /* Largura do losango do minimapa; a altura é a metade. */
+  --atlas: 316px;
   --footer: 151px;
   /* Veio de madeira: duas tramas de listras com períodos diferentes. */
   --wood:
@@ -25,13 +41,14 @@
   /* Moldura de linha dupla com cantos recortados. */
   --frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' fill='none' stroke='%232b1a10'%3E%3Cpath d='M1 1h46v46H1z' stroke-width='1.6'/%3E%3Cpath d='M12 4.500h24a7.500 7.500 0 0 0 7.500 7.500v24a7.500 7.500 0 0 0-7.500 7.500H12A7.500 7.500 0 0 0 4.500 36V12A7.500 7.500 0 0 0 12 4.500z' stroke-width='.9'/%3E%3Cg fill='%232b1a10' stroke='none'%3E%3Ccircle cx='6' cy='6' r='1.700'/%3E%3Ccircle cx='42' cy='6' r='1.700'/%3E%3Ccircle cx='6' cy='42' r='1.700'/%3E%3Ccircle cx='42' cy='42' r='1.700'/%3E%3C/g%3E%3C/svg%3E");
   color-scheme: light;
-  font: 15px/1.3 "Old Standard TT", Georgia, serif;
+  font: 500 15px/1.3 var(--text);
   font-variant-numeric: lining-nums tabular-nums;
   color: var(--ink);
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; height: 100vh; overflow: hidden; background: var(--mahogany-dark); user-select: none; }
+body { margin: 0; height: 100vh; overflow: hidden; background: #fff; user-select: none; }
+body.stage { background: var(--mahogany-dark); }
 .world { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 .ui { position: fixed; inset: 0; pointer-events: none; }
 .ui > * { pointer-events: auto; }
@@ -61,7 +78,7 @@ button {
 }
 button:hover { background: linear-gradient(#864731, #5a2b16); border-color: var(--brass-light); }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--brass-light); outline-offset: 2px; }
-.paper :is(button, input):focus-visible { outline-color: var(--oxblood); }
+.paper :is(button, input, select):focus-visible { outline-color: var(--oxblood); }
 button:active, button.active { background: linear-gradient(#1b3527, #2b5440); border-color: var(--brass-light); }
 button.primary { background: linear-gradient(#982c27, #6b1916); }
 button.primary:hover { background: linear-gradient(#b33a33, #7f211d); }
@@ -78,7 +95,7 @@ img { width: 18px; height: 18px; flex: none; }
 .label { display: grid; gap: 2px; flex: 1; min-width: 0; }
 .label small { font-size: 12.5px; opacity: 0.92; }
 kbd {
-  font: 700 11px/1 "Old Standard TT", serif; padding: 2px 4px; color: var(--brass-light);
+  font: 700 11px/1 var(--text); padding: 2px 4px; color: var(--brass-light);
   border: 1px solid rgb(240 212 138 / 0.5); border-radius: 2px;
 }
 .badge { font-size: 12.5px; color: var(--brass-light); white-space: nowrap; }
@@ -119,7 +136,6 @@ kbd {
 .plaque img { width: 26px; height: 26px; }
 .plaque b { font-size: 17px; }
 .plaque small { margin-left: auto; font-size: 13px; color: #2f5a34; }
-.cap { width: min-content; font-size: 12.5px; line-height: 1.1; color: #ecd9ae; }
 
 /* --- Nome das cidades, sob o Centro Urbano --- */
 
@@ -127,11 +143,13 @@ kbd {
 .labels[hidden], .city[hidden] { display: none; }
 .city {
   position: absolute; left: 0; top: 0; padding: 1px 8px 2px; white-space: nowrap;
-  font: 700 13px/1.2 var(--title); color: #fff6dc; text-shadow: 0 1px 2px rgb(0 0 0 / 0.8);
+  font: 700 13px/1.2 var(--text); color: #fff6dc; text-shadow: 0 1px 2px rgb(0 0 0 / 0.8);
   background: rgb(34 16 10 / 0.78); border: 1px solid var(--brass-dark); border-bottom: 2px solid var(--owner); border-radius: 3px;
 }
 .city.capital { font-size: 15px; border-color: var(--brass); border-bottom: 3px solid var(--owner); }
 .city.capital::before { content: "★ "; color: var(--brass-light); }
+/* O nome do Imperador, que anda com ele */
+.city.ruler { padding: 0 6px 1px; font-size: 12px; color: var(--brass-light); border-color: var(--brass); border-bottom-color: var(--owner); }
 
 /* --- Rodapé: atlas, cartão de seleção e ordens --- */
 
@@ -161,6 +179,20 @@ kbd {
   position: relative; display: block; text-align: center; font-size: 12px; line-height: 14px; font-weight: 700;
   color: #fff8e4; text-shadow: 0 0 2px #000, 0 1px 2px #000;
 }
+/* Ícone da unidade sozinha, ao lado do nome e da vida; num grupo, um por tipo, com a quantidade */
+.portrait { float: left; width: 38px; height: 38px; margin: 0 6px 0 0; }
+.portrait:not([hidden]) ~ h2 { display: flow-root; }
+.portrait, .kind { padding: 1px; background: var(--paper-light); border: 1px solid var(--brass-dark); border-radius: 3px; }
+.squad { display: flex; flex-wrap: wrap; gap: 3px; margin-bottom: 1px; }
+.kind { position: relative; width: 30px; height: 30px; min-height: 0; box-shadow: none; }
+.kind img { display: block; width: 100%; height: 100%; padding: 0; background: none; box-shadow: none; }
+.kind b {
+  position: absolute; right: 1px; bottom: 0; font-size: 12px; line-height: 1; color: var(--ink);
+  -webkit-text-stroke: 3px var(--paper-light); paint-order: stroke fill;
+}
+/* Mais de seis tipos: ícones menores, para duas fileiras caberem no cartão */
+.squad:has(> :nth-child(7)) .kind { width: 23px; height: 23px; }
+button.kind:hover { background: var(--brass-light); border-color: var(--oxblood); }
 .queue { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 2px; }
 .queue[hidden] { display: none; }
 .slot {
@@ -186,23 +218,27 @@ button.slot:is(:hover, :focus-visible)::before {
   border-radius: 3px; box-shadow: inset 0 0 14px rgb(0 0 0 / 0.55);
 }
 
-.atlas {
-  position: absolute; left: 8px; bottom: 6px; width: var(--atlas); padding: 5px; display: grid; gap: 4px;
-  background: var(--wood); border: 1px solid var(--brass); border-radius: 4px;
-  box-shadow: inset 0 0 0 2px var(--mahogany-dark), 0 3px 12px rgb(0 0 0 / 0.55);
+/* O losango fica quase todo acima do rodapé; só a ponta de baixo desce até os botões. O cartão de seleção começa ao lado. */
+.atlas { position: absolute; left: 8px; bottom: 6px; width: var(--atlas); display: grid; grid-template-columns: 100%; gap: 5px; pointer-events: none;
+  filter: drop-shadow(0 0 1px var(--mahogany-dark)) drop-shadow(0 2px 4px rgb(0 0 0 / 0.6));
 }
-.rival { font-size: 11.5px; line-height: 1.15; text-align: center; color: #fbeccb; }
-.frame { padding: 2px; background: linear-gradient(135deg, var(--brass-light), var(--brass-dark) 50%, var(--brass)); border-radius: 2px; }
-.minimap { display: block; width: 100%; aspect-ratio: 1; touch-action: none; border: 1px solid var(--mahogany-dark); background: #3a2c20; }
-.atlas .buttons { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
-.atlas button { min-height: 21px; padding: 1px 4px; font-size: 11.5px; gap: 2px; }
+.rival { font-size: 12.5px; line-height: 1.15; text-align: center; color: #fbeccb; }
+/* O recorte também vale para o mouse: fora do losango, o clique chega ao mapa. */
+.frame, .minimap { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); pointer-events: auto; }
+.frame {
+  aspect-ratio: 2; display: grid; place-items: center;
+  background: linear-gradient(135deg, var(--brass-light), var(--brass-dark) 50%, var(--brass));
+}
+.minimap { display: block; width: calc(100% - 14px); aspect-ratio: 2; touch-action: none; background: #3a2c20; }
+.atlas .buttons { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; pointer-events: auto; }
+.atlas button { grid-column: span 2; min-height: 28px; padding: 1px 2px; font-size: 13px; gap: 2px; }
 .atlas .label { text-align: center; }
 .atlas kbd { display: none; }
 
 /* Ordens: quadrados com o ícone grande e o nome embaixo */
 .actions button {
   position: relative; flex: none; flex-direction: column; justify-content: center; gap: 2px;
-  width: 62px; height: 60px; padding: 2px 0; font-size: 11px; letter-spacing: -0.35px; line-height: 1; text-align: center;
+  width: 66px; height: 61px; padding: 2px 3px; font-size: 11px; letter-spacing: -0.3px; line-height: 1; text-align: center;
 }
 .actions button > img { width: 31px; height: 31px; padding: 2px; }
 .actions .label { flex: none; width: 100%; }
@@ -214,24 +250,49 @@ button.slot:is(:hover, :focus-visible)::before {
 .research { --hue: #6a3522; --deep: #46210f; padding: 0 2px; }
 .research.military { --hue: #a3342c; --deep: #641713; }
 .research.civic { --hue: #33609f; --deep: #1b3763; }
+.research.faith { --hue: #6b3a86; --deep: #3c1d50; }
 .research.commerce { --hue: #3d7f42; --deep: #1f4a26; }
 .research.science { --hue: #c06a1d; --deep: #7c3e0c; }
-.research h3 {
+:is(.research, .orders) h3 {
   display: flex; align-items: center; gap: 4px; margin-bottom: 2px; padding: 0 3px;
-  font-size: 11.5px; line-height: 15px; color: #fff3d4; background: linear-gradient(90deg, var(--hue), transparent);
+  font-family: var(--text); font-size: 11.5px; line-height: 15px; color: #fff3d4; background: linear-gradient(90deg, var(--hue), transparent);
   border-radius: 3px;
 }
 .research h3 img { width: 14px; height: 14px; padding: 1px; border-radius: 50%; background: var(--paper); }
-.research div { display: grid; grid-template-rows: repeat(2, auto); grid-auto-flow: column; gap: 3px; }
-.research button > img { width: 26px; height: 26px; }
-.research button { width: 70px; height: 51px; gap: 1px; font-size: 10.5px; letter-spacing: -0.35px; background: linear-gradient(var(--hue), var(--deep)); }
+:is(.research, .orders) div { display: grid; grid-template-rows: repeat(2, auto); grid-auto-flow: column; gap: 3px; }
+.research button > img { width: 25px; height: 25px; }
+.research button { width: 74px; height: 53px; gap: 1px; font-size: 10.5px; letter-spacing: -0.2px; background: linear-gradient(var(--hue), var(--deep)); }
 .research button:hover { filter: brightness(1.18); }
 .research button.active { border-color: var(--brass-light); box-shadow: inset 0 0 0 2px var(--brass); }
 .research button[aria-disabled="true"]:not(.active) { background: color-mix(in srgb, var(--deep) 55%, #3a322c); }
 .research button[aria-disabled="true"]:hover { filter: none; }
-/* Treino: quadrado maior, com espaço para o custo */
-.actions button:has(small) { width: 96px; height: 96px; font-size: 13px; letter-spacing: 0; }
-.actions button:has(small) > img { width: 42px; height: 42px; }
+/* Ordens das unidades: os mesmos grupos em duas fileiras, com botões da cor padrão */
+.orders { --hue: #6a3522; padding: 0 2px; }
+.orders:is(.movement, .mixed) { --hue: #33609f; }
+.orders:is(.combat, .defense) { --hue: #a3342c; }
+.orders.formation { --hue: #6b3a86; }
+.orders.works { --hue: #c06a1d; }
+.orders.economy { --hue: #3d7f42; }
+.orders.civic { --hue: #33609f; }
+.orders:is(.principal, .reactivation) { --hue: #9a6a14; }
+.orders button { height: 53px; padding: 1px 3px; gap: 1px; font-size: 10.5px; }
+.orders button > img { width: 25px; height: 25px; }
+/* Na janela padrão, cidadãos e General juntos mostram todos os grupos. Cada coluna fica da largura do maior nome, para caber sem rolar */
+@media (max-width: 1560px) {
+  .orders { padding: 0; }
+  .orders h3 { padding: 0 2px; letter-spacing: -0.3px; }
+  .orders div { gap: 3px 2px; grid-auto-columns: minmax(42px, min-content); }
+  .orders button { width: auto; padding: 1px 2px; }
+  /* Tropas e cidadãos juntos: as ordens ficam só com o ícone, e o nome vai para a dica */
+  .orders.mixed div { grid-auto-columns: 32px; }
+  .orders.mixed .label { display: none; }
+}
+/* Treino e encontro automático: cartões da altura do grupo, onde cabem nome e custo em duas linhas; assim todos ficam iguais */
+.orders.cards div { grid-template-rows: 109px; gap: 3px; }
+.orders.training { --hue: #33609f; }
+.orders:is(.rally, .routes) { --hue: #3d7f42; }
+.actions button:has(small) { width: 96px; height: 100%; gap: 3px; font-size: 13px; letter-spacing: 0; }
+.actions button:has(small) > img { width: 36px; height: 36px; }
 .actions .cost { justify-content: center; gap: 2px 6px; }
 
 /* --- Gaveta, dica e avisos --- */
@@ -251,7 +312,7 @@ button.slot:is(:hover, :focus-visible)::before {
 .tip p { white-space: pre-line; font-size: 14.5px; }
 .toast {
   position: absolute; top: 66px; left: 50%; translate: -50% 0; max-width: 60vw; padding: 0 12px;
-  font-size: 16px; font-style: italic; text-align: center; pointer-events: none; z-index: 4;
+  font-size: 16px; font-style: italic; text-align: center; pointer-events: none; z-index: 6;
 }
 .messages {
   position: absolute; top: 128px; left: 50%; translate: -50% 0; max-width: 90vw; padding: 8px 20px;
@@ -263,12 +324,44 @@ button.slot:is(:hover, :focus-visible)::before {
   position: absolute; pointer-events: none; border: 1.5px solid var(--brass-light); background: rgb(240 212 138 / 0.16);
 }
 
+/* --- Abertura --- */
+
+.intro {
+  position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 6vw;
+  color: #000; background: #fff; text-align: center; cursor: default;
+}
+.intro.leaving { opacity: 0; pointer-events: none; }
+.intro p { margin: 0; display: grid; justify-items: center; gap: 2em; font: 700 clamp(14px, 2.2vw, 32px)/1.15 var(--title); opacity: 0; }
+.intro span { letter-spacing: 0.08em; }
+.intro img { display: block; width: min(80vw, 120vh, 860px); height: auto; }
+.intro.shown p { opacity: 1; transition: opacity 1.2s ease-out; }
+
 /* --- Menus --- */
+
+.backdrop {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 5; pointer-events: none;
+  opacity: 0; transition: opacity 0.6s;
+}
+.backdrop.loaded { opacity: 1; }
 
 .menu {
   position: absolute; inset: 0; display: grid; place-items: center; overflow: auto; z-index: 5;
   background: var(--damask), radial-gradient(ellipse at center, #2a5340, #14291e 80%);
 }
+/* Escurece as bordas do vídeo para o texto aparecer bem. */
+.menu.over-video { background: radial-gradient(ellipse at center, rgb(20 10 6 / 0.35), rgb(20 10 6 / 0.72)); }
+.title { min-height: 100%; width: 100%; padding: 4vh 20px 14px; display: grid; grid-template-rows: auto 1fr auto; justify-items: center; gap: 3vh; }
+.title h1 {
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 0.35em;
+  font: 700 clamp(44px, 11vh, 104px)/1 "UnifrakturCook", serif; color: #fff3d4;
+  text-shadow: 0 2px 3px rgb(0 0 0 / 0.8), 0 0 28px rgb(0 0 0 / 0.75);
+}
+.title h1 :first-child { text-align: right; }
+.title h1 img { display: block; width: auto; height: clamp(120px, 27vh, 270px); filter: drop-shadow(0 4px 14px rgb(0 0 0 / 0.6)); }
+.title nav { width: min(380px, 90vw); display: grid; gap: 1.6vh; align-content: center; }
+.title nav button { justify-content: center; min-height: clamp(42px, 7.2vh, 62px); font: 700 clamp(18px, 2.9vh, 25px)/1.1 var(--title); }
+.title nav .label { flex: none; }
+.title footer { max-width: 1080px; font-size: 13px; line-height: 1.25; color: #f3e3bd; text-align: center; text-wrap: balance; text-shadow: 0 1px 2px #000, 0 0 6px #000; }
 .card { width: min(470px, 94vw); display: grid; gap: 9px; padding: 14px 20px 18px; margin: 12px; }
 .card h1 { font-size: 30px; text-align: center; padding-bottom: 8px; border-bottom: 3px double var(--ink); }
 .card > p { text-align: center; }
@@ -278,25 +371,44 @@ button.slot:is(:hover, :focus-visible)::before {
 
 .playbill { width: min(960px, 96vw); grid-template-columns: 1fr 1fr; gap: 12px 30px; padding: 4px 22px 12px; }
 .playbill header { grid-column: 1 / -1; text-align: center; border-bottom: 3px double var(--ink); padding-bottom: 7px; }
-.playbill h1 { font: 700 clamp(44px, 9vh, 66px)/1 "UnifrakturCook", serif; padding: 0; border: 0; }
-.playbill header p { font: 700 16px/1.3 var(--title); }
+.playbill h1 { padding: 0; border: 0; }
 .playbill section { display: grid; gap: 8px; align-content: start; }
 .playbill section + section { position: relative; }
 .playbill section + section::before { content: ""; position: absolute; inset: 0 auto 0 -15px; border-left: 1px solid var(--ink-soft); }
-.playbill h2 { font-size: 20px; text-align: center; }
+.card h2 { font-size: 20px; text-align: center; }
 .note { font-size: 15px; font-style: italic; color: #4d3625; text-align: center; }
 .chart + .note { min-height: 2.6em; }
-.stepper { display: grid; grid-template-columns: 1fr 34px 128px 34px; align-items: center; gap: 4px; font-size: 16px; }
+.stepper { display: grid; grid-template-columns: 1fr 34px 150px 34px; align-items: center; gap: 4px; font-size: 16px; }
 .stepper strong { font: 700 17px/1.1 var(--title); text-align: center; }
+.stepper select {
+  min-width: 0; width: 100%; height: 32px; padding: 0 4px; font: 700 16px/1.1 var(--title); color: var(--ink); text-align: center; text-align-last: center;
+  background: var(--paper-light); border: 1px solid var(--ink); border-left: 9px solid var(--nation); border-radius: 2px; cursor: pointer;
+}
+.stepper option { font: 700 15px/1.4 var(--title); color: var(--ink); background: var(--paper-light); }
+.stepper option:disabled { color: var(--brass-dark); }
+.note.bonus { min-height: 2.6em; }
 .stepper button { padding: 0; font: 700 24px/1 Georgia, serif; min-height: 32px; }
 .stepper .text { translate: 0 -2px; }
+.volume { display: grid; grid-template-columns: 110px 1fr 46px; align-items: center; gap: 10px; font-size: 16px; cursor: pointer; }
+.volume output { font-weight: 800; text-align: right; }
+.volume input {
+  appearance: none; height: 24px; margin: 0; padding: 0; background: none; border: 0; cursor: pointer;
+}
+.volume input::-webkit-slider-runnable-track {
+  height: 8px; border: 1px solid var(--ink); border-radius: 4px;
+  background: linear-gradient(var(--oxblood), var(--oxblood)) 0 / var(--level) 100% no-repeat var(--paper-light);
+}
+.volume input::-webkit-slider-thumb {
+  appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%;
+  background: linear-gradient(var(--brass-light), var(--brass)); border: 1px solid var(--brass-dark); box-shadow: 0 1px 3px rgb(0 0 0 / 0.5);
+}
 .chart { display: grid; grid-template-columns: 1fr 172px; gap: 12px; align-items: center; }
 .chart figure { padding: 5px; background: var(--paper-light); border: 1px solid var(--ink); outline: 1px solid var(--ink); outline-offset: 2px; }
 .chart canvas { display: block; width: 100%; aspect-ratio: 1; }
 .maps { display: grid; gap: 5px; }
 .maps button { font-size: 14px; min-height: 34px; padding: 3px 6px; }
-.sizes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-.card .net { display: grid; grid-template-columns: auto 1fr auto; gap: 6px; }
+.sizes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.card .net { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
 input {
   min-width: 0; padding: 6px 9px; font: inherit; color: var(--ink); background: var(--paper-light);
   border: 1px solid var(--ink); border-radius: 2px;
@@ -326,7 +438,7 @@ input {
   box-shadow: inset 0 0 0 2px var(--paper-light), inset 0 0 0 3px var(--ink-soft), 0 2px 6px rgb(0 0 0 / 0.35);
 }
 .province strong { display: flex; justify-content: space-between; align-items: baseline; font: 700 16px/1.2 var(--title); }
-.province em { font: italic 13px "Old Standard TT", serif; }
+.province em { font: italic 13px var(--text); }
 .province small { font-size: 12.5px; }
 .province.owned { background: #dbe2c0; }
 .province.owned em { color: #2f5a34; }
@@ -337,6 +449,9 @@ input {
 
 @media (max-width: 1400px) {
   .hud-top kbd { display: none; }
+  /* Losango e cartão menores, para as ordens de cidadãos e General caberem sem rolar na janela padrão. */
+  :root { --atlas: 268px; }
+  .selection { flex-basis: 180px; }
 }
 @media (max-width: 1180px) {
   .drawer, .toast { top: 104px; }
@@ -361,13 +476,88 @@ input {
   background: var(--oxblood); border: 1px solid var(--brass-light); border-radius: 11px;
 }
 .plaque small.full { color: var(--oxblood); font-weight: 700; }
+.plaque small.beyond { color: #1f4a78; font-weight: 700; }
 
-/* --- Agrupamentos, logo abaixo da barra superior --- */
+/* --- Agrupamentos, logo acima do rodapé, à direita --- */
 
-.groups { position: absolute; top: 68px; left: 14px; display: flex; gap: 14px; pointer-events: none; }
+.groups {
+  position: absolute; right: 20px; bottom: calc(var(--footer) + 10px); display: flex; gap: 14px; pointer-events: none;
+}
+/* A dica e a gaveta, no mesmo canto, ficam acima deles. */
+.groups:not(:empty) ~ .tip { bottom: calc(var(--footer) + 62px); }
+.groups:not(:empty) ~ .drawer { max-height: calc(100vh - var(--footer) - 128px); }
 .groups[hidden] { display: none; }
 .group {
   position: relative; width: 36px; height: 36px; padding: 0; border-radius: 50%; cursor: pointer; pointer-events: auto;
   display: grid; place-items: center; font: 700 18px/1 var(--title);
 }
 .group b { top: -7px; right: -9px; min-width: 19px; height: 19px; padding: 0 4px; font-size: 12px; line-height: 17px; }
+
+/* --- Cidades do império, sob a barra superior, à esquerda --- */
+
+/* Em coluna, para não ficar sob o relatório de produção. Quando ela chega ao atlas, abre outra ao lado. */
+.cities {
+  position: absolute; top: 68px; left: 14px; height: calc(100vh - 390px); min-height: 42px; pointer-events: none;
+  display: grid; grid-template-rows: repeat(auto-fill, 42px); grid-auto-flow: column; gap: 9px 12px;
+}
+.town { position: relative; width: 42px; height: 42px; min-height: 0; padding: 4px; pointer-events: auto; }
+.town img { width: 100%; height: 100%; }
+.town b {
+  position: absolute; top: -9px; right: -8px; font-size: 21px; line-height: 1; color: #ffd75e;
+  -webkit-text-stroke: 4px var(--mahogany-dark); paint-order: stroke fill;
+}
+.town span {
+  position: absolute; left: calc(100% + 11px); top: 50%; translate: 0 -50%; z-index: 1; padding: 3px 10px 4px;
+  font-size: 15px; font-weight: 700; white-space: nowrap; pointer-events: none; visibility: hidden;
+  background: rgb(34 16 10 / 0.92); border: 1px solid var(--brass); border-radius: 3px;
+}
+.town:is(:hover, :focus-visible) { z-index: 1; }
+.town:is(:hover, :focus-visible) span { visibility: visible; }
+
+/* --- Pesquisas em andamento, sob a barra superior, à direita --- */
+
+.studies { position: absolute; top: 66px; right: 10px; width: 230px; display: grid; gap: 4px; pointer-events: none; }
+/* Com a gaveta aberta, a fila fica ao lado dela. */
+.studies.aside { right: 410px; }
+.study {
+  position: relative; display: grid; grid-template-columns: 28px 1fr auto; align-items: center; gap: 0 7px;
+  padding: 3px 7px 6px 5px; border: 1px solid var(--brass-dark); border-image: none; border-radius: 3px;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.45); line-height: 1.15;
+}
+.study img { grid-row: span 2; width: 28px; height: 28px; }
+.study strong { overflow: hidden; font-size: 14px; white-space: nowrap; text-overflow: ellipsis; }
+.study small { grid-column: 2 / -1; font-size: 12.5px; color: var(--ink-soft); }
+.study span { font-size: 13px; }
+.study::after {
+  content: ""; position: absolute; left: 0; bottom: 0; height: 4px; width: var(--progress); background: var(--oxblood);
+}
+.study.waiting { opacity: 0.82; }
+.study.waiting span { font-style: italic; }
+.study.more { display: block; padding: 2px 7px; font-size: 13px; font-style: italic; text-align: center; }
+.study.more::after { content: none; }
+@media (max-width: 1180px) {
+  .studies { top: 104px; }
+  .cities { top: 106px; height: calc(100vh - 428px); }
+  .groups:not(:empty) ~ .drawer { max-height: calc(100vh - var(--footer) - 166px); }
+}
+
+/* --- Relatório de produção, sob o recurso apontado --- */
+
+.report { position: absolute; width: 290px; padding: 0 3px; pointer-events: none; z-index: 4; line-height: 1.2; }
+.report h3 { display: flex; justify-content: space-between; font-size: 17px; border-bottom: 3px double var(--ink); }
+.report h4 {
+  display: flex; justify-content: space-between; margin: 7px 0 2px; font: 700 14px/1.3 var(--text);
+  border-bottom: 1px solid var(--ink-soft);
+}
+.report .row { display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 0 7px; padding: 1px 0; }
+.report .row img {
+  width: 22px; height: 22px; padding: 2px; border-radius: 50%; background: var(--brass-light); border: 1px solid var(--brass-dark);
+}
+.report .row span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.report .row b, .report h3 b { color: #2f5a34; }
+.report .row.off img { filter: grayscale(1); opacity: 0.5; }
+.report .row.off :is(span, b) { color: var(--ink-soft); }
+.report p { margin-top: 4px; font-size: 13.5px; font-style: italic; }
+.report footer { display: grid; margin-top: 7px; padding-top: 3px; font-size: 13.5px; border-top: 1px solid var(--ink-soft); }
+.report footer div { display: flex; justify-content: space-between; }
+.report footer strong { color: var(--oxblood); }

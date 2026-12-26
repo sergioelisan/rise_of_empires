@@ -392,6 +392,154 @@ function tower(c: Ctx): void {
   }
 }
 
+/** Castelo: cidadela de tijolo com baluartes redondos, porta esmaltada e o salão de iwan no terraço alto. */
+function castle(c: Ctx): void {
+  const { b, m, age, primary, accent } = c;
+  const glaze = age ? m.paint : m.wall;
+  const bastion = (x: number, z: number, r: number, h: number) => b.at(x, 0, z, 0, () => {
+    b.cylinder(0, 0, 0, r * 1.14, h * 0.7, m.wall, 14, r * 1.02);
+    b.cylinder(0, h * 0.7, 0, r * 1.02, h * 0.3, tint(m.wall, 1.06), 14, r);
+    b.lathe(0, h * 0.74, 0, [[r * 1.02, 0], [r * 1.07, 0.015], [r * 1.07, 0.1], [r * 1.02, 0.115]], glaze, 14);
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      b.box(Math.cos(a) * r, h, Math.sin(a) * r, 0.1, 0.07, 0.1, m.wall);
+      b.box(Math.cos(a) * r, h + 0.07, Math.sin(a) * r, 0.05, 0.06, 0.05, m.wall);
+    }
+    b.cylinder(0, h - 0.02, 0, r, 0.03, tint(m.wall, 0.86), 14);
+  });
+  b.masonry(0, 0, 0, 2.76, 0.14, 2.76, m.stone, { inset: 0.03 });
+  b.paving(0, 0.145, 0, 2.6, 2.6, m.trim);
+  b.at(0, 0.14, 0, 0, () => {
+    b.at(0, 0, -1.14, 0, () => wall(c, 2.2, 0.66));
+    b.at(-1.14, 0, 0, Math.PI / 2, () => wall(c, 2.2, 0.66));
+    b.at(1.14, 0, 0, Math.PI / 2, () => wall(c, 2.2, 0.5));
+    for (const s of [-1, 1]) b.at(s * 0.82, 0, 1.14, 0, () => wall(c, 0.64, 0.5));
+    bastion(-1.1, -1.1, 0.25, 1.1);
+    bastion(1.1, -1.1, 0.25, 1.05);
+    bastion(-1.1, 1.1, 0.23, 0.78);
+    bastion(1.1, 1.1, 0.23, 0.78);
+    bastion(1.14, 0, 0.17, 0.68);
+    // Porta azul entre duas torres
+    for (const s of [-1, 1]) b.at(s * 0.38, 0, 1.12, 0, () => gateTower(c, 0.34, 0.34, 0.98));
+    b.at(0, 0, 1.08, 0, () => {
+      b.masonry(0, 0, 0, 0.44, 0.72, 0.22, glaze, { block: 0.1, course: 0.07, vary: 0.45 });
+      merlons(b, 0.72, 0, 0.44, 0.1, m.wall, { steps: 3 });
+      b.at(0, 0, 0.11, 0, () => b.arch(0, 0, 0, 0.28, 0.54, DARK, GOLD, 0.04));
+    });
+    // Cidadela em terraço, com contrafortes e azulejo
+    b.at(-0.12, 0, -0.42, 0, () => {
+      b.masonry(0, 0, 0, 1.36, 0.6, 1.08, m.wall, { inset: 0.02, course: 0.065, block: 0.13, vary: 0.34 });
+      buttresses(c, 0, 1.34, 1.06, 0.44);
+      glazedBand(c, 0.48, 1.33, 1.05, 0.11);
+      terrace(c, 0.6, 1.36, 1.08);
+      crown(b, 0.6, 1.4, 1.12, 0.11, m.wall, STEPPED);
+      b.steps(0.42, 0, 0.54, 0.26, 0.6, 0.4, 8, m.trim);
+      b.at(-0.06, 0.6, -0.1, 0, () => {
+        b.masonry(0, 0, 0, 0.94, 0.6, 0.64, m.wall, { course: 0.065, block: 0.13, vary: 0.34 });
+        buttresses(c, 0, 0.94, 0.64, 0.44, 0.18);
+        // Iwan: o grande arco aberto na fachada
+        b.at(0, 0, 0.33, 0, () => {
+          b.box(0, 0, 0, 0.5, 0.72, 0.08, glaze);
+          b.box(0, 0.7, 0, 0.54, 0.05, 0.1, GOLD);
+          b.arch(0, 0, 0.03, 0.32, 0.58, DARK, GOLD, 0.03);
+        });
+        glazedBand(c, 0.48, 0.94, 0.6, 0.1);
+        terrace(c, 0.6, 0.94, 0.64);
+        crown(b, 0.6, 0.98, 0.68, 0.1, m.wall, STEPPED);
+        b.at(0, 0.6, -0.04, 0, () => {
+          b.cylinder(0, 0, 0, 0.25, 0.12, m.wall, 14);
+          if (age >= 2) {
+            b.dome(0, 0.12, 0, 0.27, 0.33, age >= 3 ? [0.04, 0.44, 0.46] : m.paint, 16);
+            b.lathe(0, 0.43, 0, [[0.03, 0], [0.05, 0.05], [0, 0.17]], GOLD, 6);
+          } else {
+            crown(b, 0.12, 0.4, 0.4, 0.1, m.wall, STEPPED);
+            brazier(b, 0, 0.12, 0, 0.32);
+          }
+        });
+      });
+    });
+    for (const s of [-1, 1]) {
+      lamassu(c, s * 0.36, 0, 1.33, 0.3);
+      flag(c, s * 0.7, 1.26, 1.25);
+    }
+    b.spread(3, 0.46, (x, i) => roundShield(b, x - 0.82, 0.26, 1.24, 0.08, i % 2 ? accent : primary, BRONZE));
+    beast(b, 0.66, 0, 0.46, 0.52, [0.12, 0.08, 0.06], { yaw: 0.8 });
+    spearRack(b, -0.7, 0.6, 0.3);
+    palm(b, 0.8, -0.44, 0.76, -0.1);
+    if (age >= 3) for (const x of [-0.84, 0.84]) cannon(b, x, 0.52, 1.12, 0, 0.8);
+  });
+}
+
+/** Palácio Imperial: Persépolis, com o terraço de relevos, a Porta de Todas as Nações e a apadana de colunas de touros. */
+function palace(c: Ctx): void {
+  const { b, m, age, primary, accent } = c;
+  // Terraço alto, com a fila de tributários em relevo
+  b.masonry(0, 0, 0, 3.72, 0.34, 3.72, m.stone, { block: 0.3 });
+  b.box(0, 0.32, 0, 3.76, 0.04, 3.76, m.trim);
+  b.paving(0, 0.365, 0, 3.6, 3.6, m.trim);
+  b.faces(3.72, 3.72, (length, front) => b.spread(26, length - 0.2, (x, i) => {
+    if (front && Math.abs(x) < 0.86) return;
+    b.box(x, 0.06, 0.006, 0.05, 0.13, 0.02, i % 3 ? m.trim : primary);
+    b.box(x, 0.19, 0.006, 0.035, 0.035, 0.02, i % 3 ? m.trim : GOLD);
+  }));
+  // Escadaria central
+  b.steps(0, 0, 1.6, 0.9, 0.34, 0.26, 7, m.trim);
+  b.at(0, 0.36, 0, 0, () => {
+    // Apadana: torres nos cantos, pórtico de colunas altas e o salão do trono acima do telhado
+    b.at(0, 0, -0.76, 0, () => {
+      b.masonry(0, 0, -0.18, 2.5, 1.12, 1.4, m.wall, { course: 0.065, block: 0.14, vary: 0.32 });
+      buttresses(c, 0, 2.5, 1.04, 0.9);
+      b.spread(3, 1.4, (x) => b.at(x, 0, 0.52, 0, () => b.arch(0, 0, 0, 0.24, 0.62, DARK, GOLD, 0.04)));
+      b.spread(9, 2.3, (x) => column(c, x, 0, 0.92, 1.12, 0.048));
+      b.spread(8, 2.02, (x) => column(c, x, 0, 0.68, 1.12, 0.044));
+      b.at(0, 1.12, 0.1, 0, () => {
+        b.spread(16, 2.4, (x) => b.box(x, 0, 0, 0.05, 0.05, 2.0, WOOD));
+        b.box(0, 0.05, 0, 2.62, 0.06, 2.0, m.trim);
+        glazedBand(c, 0.11, 2.58, 1.96, 0.16);
+        terrace(c, 0.27, 2.62, 2.0);
+        crown(b, 0.27, 2.64, 2.02, 0.14, m.wall, STEPPED);
+      });
+      for (const s of [-1, 1]) b.at(s * 1.46, 0, 0.72, 0, () => gateTower(c, 0.5, 0.56, 1.5));
+      for (const s of [-1, 1]) b.at(s * 1.46, 0, -0.62, 0, () => gateTower(c, 0.5, 0.56, 1.36));
+      b.at(0, 1.4, -0.14, 0, () => {
+        b.masonry(0, 0, 0, 1.3, 0.5, 0.94, age ? m.paint : m.wall, { course: 0.06, block: 0.1, vary: 0.45 });
+        b.at(0, 0, 0.47, 0, () => b.spread(5, 1.0, (x) => b.arch(x, 0, 0, 0.13, 0.32, DARK, GOLD, 0.022)));
+        b.at(0.65, 0, 0, Math.PI / 2, () => b.spread(3, 0.6, (x) => b.arch(x, 0, 0, 0.13, 0.32, DARK, GOLD, 0.022)));
+        b.box(0, 0.5, 0, 1.36, 0.04, 1.0, GOLD);
+        if (age >= 2) {
+          b.cylinder(0, 0.54, 0, 0.42, 0.1, m.wall, 16);
+          b.dome(0, 0.64, 0, 0.44, 0.52, age >= 3 ? [0.04, 0.44, 0.46] : m.paint, 18);
+          b.lathe(0, 1.13, 0, [[0.04, 0], [0.07, 0.07], [0.02, 0.13], [0, 0.26]], GOLD, 7);
+        } else {
+          terrace(c, 0.54, 1.3, 0.94);
+          crown(b, 0.54, 1.36, 1.0, 0.13, GOLD, STEPPED);
+          brazier(b, 0, 0.54, 0, 0.4);
+        }
+      });
+    });
+    // Porta de Todas as Nações, guardada por touros alados
+    b.at(0, 0, 1.12, 0, () => {
+      for (const s of [-1, 1]) {
+        b.at(s * 0.42, 0, 0, 0, () => gateTower(c, 0.36, 0.42, 1.0));
+        lamassu(c, s * 0.42, 0, 0.42, 0.4);
+      }
+      b.masonry(0, 0.62, 0, 0.5, 0.22, 0.3, age ? m.paint : m.wall, { course: 0.07, block: 0.12, vary: 0.45 });
+      b.box(0, 0, 0, 0.48, 0.62, 0.1, DARK);
+      b.box(0, 0.84, 0, 0.5, 0.03, 0.34, GOLD);
+      crown(b, 0.87, 0.5, 0.34, 0.1, age ? tint(m.paint, 1.3) : m.wall, STEPPED);
+    });
+    for (const s of [-1, 1]) {
+      hangingGarden(c, s * 1.3, 0, 0.74, 0.72, 0.24, s + 1);
+      palm(b, s * 1.6, 1.1, 0.8, -0.1 * s);
+      brazier(b, s * 0.84, 0, 1.56, 0.36);
+      flag(c, s * 1.22, 1.56, 1.45);
+    }
+    beast(b, 1.0, 0, 1.12, 0.56, GOLD, { lying: true });
+    beast(b, -1.0, 0, 1.12, 0.56, GOLD, { lying: true });
+    b.spread(4, 0.6, (x, i) => roundShield(b, x + 1.4, 0.2, 1.4, 0.07, i % 2 ? accent : primary, BRONZE));
+  });
+}
+
 export const mesopotamia: Style = {
   palettes: [
     { wall: [0.43, 0.28, 0.14], stone: [0.31, 0.22, 0.13], trim: [0.68, 0.5, 0.29], column: [0.36, 0.21, 0.1], roof: [0.62, 0.45, 0.2], paint: [0.4, 0.17, 0.08] },
@@ -401,7 +549,11 @@ export const mesopotamia: Style = {
   ],
   crop: "canal",
   vaulted: true,
-  house, wall, flag, monument, column, cityCenter, temple, library, barracks, tower,
+  house, wall, flag, monument, column, cityCenter, temple, library, barracks, tower, castle, palace,
+  villageHall(c) {
+    house(c, 1.34, 0.86, 0.62);
+    for (const s of [-1, 1]) c.b.at(s * 0.3, 0, 0.5, 0, () => gateTower(c, 0.24, 0.24, 0.7));
+  },
   shed(c, w, d, h) {
     const { b, m, primary } = c;
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) column(c, sx * (w / 2 - 0.06), 0, sz * (d / 2 - 0.06), h, 0.034);

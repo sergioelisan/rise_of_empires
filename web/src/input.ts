@@ -1,8 +1,13 @@
 // Mouse e teclado: seleção, ordens contextuais, posicionamento de construções e atalhos.
 
 import * as THREE from "three";
-import { TERRAIN, type Game } from "./game";
+import { isMilitary, TERRAIN, type Game } from "./game";
+import { bindGestures, touchScreen, type Point } from "./touch";
 import type { Building, Tile, Unit } from "./types";
+
+/** Quem escreve num campo, ou busca pela letra numa lista, não aciona os atalhos. Nos controles de volume não se escreve. */
+const isTyping = (e: KeyboardEvent) =>
+  (e.target instanceof HTMLInputElement && e.target.type !== "range") || (e.target instanceof HTMLSelectElement && e.key.length === 1);
 
 export interface Keys {
   held: Set<string>;
@@ -15,18 +20,23 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 export function trackKeys(signal: AbortSignal): Keys {
   const keys: Keys = { held: new Set(), pointer: null };
   addEventListener("keydown", (e) => {
-    if (!(e.target instanceof HTMLInputElement)) keys.held.add(e.code);
+    if (!isTyping(e)) keys.held.add(e.code);
   }, { signal });
   addEventListener("keyup", (e) => keys.held.delete(e.code), { signal });
   addEventListener("blur", () => keys.held.clear(), { signal });
-  addEventListener("pointermove", (e) => (keys.pointer = { x: e.clientX, y: e.clientY }), { signal });
+  // O dedo não fica na tela: na borda, moveria a câmera para sempre.
+  addEventListener("pointermove", (e) => {
+    keys.pointer = e.pointerType === "touch" ? null : { x: e.clientX, y: e.clientY };
+  }, { signal });
   document.documentElement.addEventListener("pointerleave", () => (keys.pointer = null), { signal });
   return keys;
 }
 
 export function bindHotkeys(game: Game, signal: AbortSignal): void {
   addEventListener("keydown", (e) => {
-    if (e.repeat || e.altKey || e.target instanceof HTMLInputElement) return;
+    // Na partida, segurar TAB também não pode passar o foco pelos botões.
+    if (e.code === "Tab" && game.mode === "playing") e.preventDefault();
+    if (e.repeat || e.altKey || isTyping(e)) return;
     const digit = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
     if (digit && game.mode === "playing") {
       if (e.ctrlKey || e.metaKey) game.saveGroup(Number(digit[1]));
@@ -56,16 +66,25 @@ export function bindHotkeys(game: Game, signal: AbortSignal): void {
       case "KeyM":
         game.toggleMute();
         break;
+      case "KeyN":
+        game.toggleMusic();
+        break;
       default:
         if (game.mode !== "playing") return;
         if (e.code === "KeyF") game.showFog = !game.showFog;
-        else if (e.code === "Delete") game.demolishSelected();
+        else if (e.code === "KeyQ") game.toggleGrid();
+        else if (e.code === "Delete") game.deleteSelected();
+        else if (e.code === "KeyX") game.toggleExplore();
+        else if (e.code === "KeyC") game.selectCommand();
         else if (e.code === "KeyG") {
           const order = ["Box", "Line", "Wedge"] as const;
           game.setFormation(order[(order.indexOf(game.formation) + 1) % 3]);
         } else if (e.code === "KeyH") game.focusCity(true);
         else if (e.code === "KeyE") game.focusCity(false);
-        else if (e.code === "KeyT" || e.code === "KeyW") {
+        else if (e.code === "Tab") {
+          game.selectResearch();
+          click();
+        } else if (e.code === "KeyT" || e.code === "KeyW") {
           if (e.code === "KeyT") game.openLibrary();
           else game.drawer = game.drawer ? null : "wonders";
           click();
@@ -76,9 +95,12 @@ export function bindHotkeys(game: Game, signal: AbortSignal): void {
 }
 
 function onEscape(game: Game): void {
-  if (game.mode === "menu") return;
-  if (game.mode === "lobby") game.cancelLobby();
+  if (game.mode === "menu") {
+    if (game.menuPage === "main") return;
+    game.openPage("main");
+  } else if (game.mode === "lobby") game.cancelLobby();
   else if (game.mode === "campaign") game.setMode("menu");
+  else if (game.mode === "paused" && game.menuPage === "options") game.openPage("main");
   else if (game.mode === "paused") game.setMode("playing");
   else if (game.placing || game.commandMode !== "default") {
     game.placing = null;
@@ -95,6 +117,7 @@ function onEscape(game: Game): void {
 export function createInput(
   game: Game, scene: THREE.Scene, camera: THREE.Camera, canvas: HTMLCanvasElement, ui: HTMLElement,
   signal: AbortSignal, pickBuilding: (ray: THREE.Raycaster) => number | undefined,
+  view: { drag(dx: number, dy: number): void; pinch(scale: number, center: Point): void },
 ) {
   const flat = (color: string, opacity: number) =>
     new THREE.MeshBasicMaterial({ color, opacity, transparent: true, depthWrite: false });
@@ -141,9 +164,11 @@ export function createInput(
     };
     const zero = -origin.y / direction.y;
     let hit = zero;
-    for (let t = zero - 25; t < zero + 25; t++) {
-      if (above(t) < 0 || above(t + 1) > 0) continue;
-      let [lo, hi] = [t, t + 1];
+    // Passos curtos para não atravessar um pico de montanha.
+    const step = 0.4;
+    for (let t = zero - 25; t < zero + 25; t += step) {
+      if (above(t) < 0 || above(t + step) > 0) continue;
+      let [lo, hi] = [t, t + step];
       for (let i = 0; i < 8; i++) {
         const middle = (lo + hi) / 2;
         if (above(middle) >= 0) lo = middle;
@@ -241,8 +266,7 @@ export function createInput(
     return true;
   }
 
-  function runCommandMode(ground: THREE.Vector3, point: THREE.Vector2, shift: boolean): void {
-    const queued = shift && game.canQueue();
+  function runCommandMode(ground: THREE.Vector3, point: THREE.Vector2, queued: boolean): void {
     const attack = game.commandMode === "attack";
     if (game.commandMode === "repair") {
       const b = game.buildingAt(game.tileAt(ground.x, ground.z));
@@ -331,8 +355,11 @@ export function createInput(
     const min = a.clone().min(b);
     const max = a.clone().max(b);
     const inside = (p: THREE.Vector2) => p.x >= min.x && p.x <= max.x && p.y >= min.y && p.y <= max.y;
-    selectUnits(game.snap.units.filter((u) => u.owner === game.localPlayer &&
-      (inside(bodyOnScreen(u)) || inside(toScreen(u.x, game.heightAt(u.x, u.y) + 0.25, u.y)))), add);
+    const caught = game.snap.units.filter((u) => u.owner === game.localPlayer &&
+      (inside(bodyOnScreen(u)) || inside(toScreen(u.x, game.heightAt(u.x, u.y) + 0.25, u.y))));
+    // Uma carruagem de comércio que passava por ali não entra no grupo: uma ordem a tiraria da rota.
+    const others = caught.filter((u) => u.class !== "Trade");
+    selectUnits(others.length ? others : caught, add);
   }
 
   /** Clique duplo: todas as unidades próprias do mesmo tipo à vista, fora as cobertas pelos painéis. */
@@ -352,7 +379,6 @@ export function createInput(
   // --- Teclas "." e ",": unidades ociosas ---
 
   const isCitizen = (u: Unit) => u.class === "Citizen";
-  const isMilitary = (u: Unit) => !isCitizen(u);
   /** Toque anterior em ",": quando foi e onde a câmera estava. */
   let militaryTap = { time: -Infinity, x: 0, z: 0 };
 
@@ -376,7 +402,7 @@ export function createInput(
   }
 
   addEventListener("keydown", (e) => {
-    if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.target instanceof HTMLInputElement) return;
+    if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || isTyping(e)) return;
     if (game.mode !== "playing" || (e.code !== "Period" && e.code !== "Comma")) return;
     e.preventDefault();
     if (e.code === "Period") return selectIdleCitizen();
@@ -416,15 +442,21 @@ export function createInput(
     if (b) {
       game.selectedUnits = [];
       game.selectedBuilding = b.id;
+      game.playBuilding(b);
     } else if (!add) {
       game.selectedUnits = [];
       game.selectedBuilding = null;
     }
   }
 
+  const hasCitizen = () => game.selectedUnits.some((id) => game.unit(id)?.class === "Citizen");
+  /** Se um cidadão tem o que fazer na construção: obra, reforma ou coleta. */
+  const employs = (b: Building) =>
+    needsWork(b) || (!b.disabled && Boolean(game.data.buildings.find((d) => d.id === b.kind)?.producesResource));
+
   // --- Botão direito: ordem conforme o que está sob o cursor ---
 
-  function contextOrder(point: THREE.Vector2, shift: boolean): void {
+  function contextOrder(point: THREE.Vector2, queued: boolean): void {
     if (game.placing || game.commandMode !== "default") {
       game.placing = null;
       game.commandMode = "default";
@@ -439,19 +471,24 @@ export function createInput(
       return;
     }
     const ground = groundAt(point);
-    const queued = shift && game.canQueue();
-    game.playSound("order");
-    if (attackAt(ground, point, queued)) return;
-
     const tile = game.tileAt(ground.x, ground.z);
-    const hasCitizen = game.selectedUnits.some((id) => game.unit(id)?.class === "Citizen");
-    if (hasCitizen) {
+    if (game.trading) {
+      const b = buildingUnder(point, ground);
+      if (b && game.isOwnMarket(b)) {
+        game.resumeTrade(b.id);
+        mark(b.tile[0] + b.footprint / 2, b.tile[1] + b.footprint / 2);
+        return;
+      }
+    }
+    game.playSound("order");
+    if (!game.trading && attackAt(ground, point, queued)) return;
+
+    if (hasCitizen()) {
       const b = game.buildingAt(tile);
-      const produces = game.data.buildings.find((d) => d.id === b?.kind)?.producesResource;
       const terrain = game.map.tiles[tile[1] * game.map.width + tile[0]];
       const gatherable = b
-        ? needsWork(b) || Boolean(produces)
-        : terrain === TERRAIN.forest || terrain === TERRAIN.hill || terrain === TERRAIN.mountain;
+        ? employs(b)
+        : terrain === TERRAIN.forest || terrain === TERRAIN.mountain;
       if (gatherable) {
         game.order({ GatherAt: { owner: game.localPlayer, units: [...game.selectedUnits], tile } }, queued);
         mark(ground.x, ground.z);
@@ -467,9 +504,13 @@ export function createInput(
   const position = (e: MouseEvent) => new THREE.Vector2(e.offsetX, e.offsetY);
   canvas.addEventListener("contextmenu", (e) => e.preventDefault(), { signal });
   canvas.addEventListener("pointerleave", () => (cursor = null), { signal });
-  canvas.addEventListener("pointermove", (e) => (cursor = position(e)), { signal });
+  canvas.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "touch") cursor = position(e);
+  }, { signal });
+  let touched = false;
   canvas.addEventListener("pointerdown", (e) => {
-    if (game.mode !== "playing") return;
+    touched = e.pointerType === "touch";
+    if (touched || game.mode !== "playing") return;
     const point = (cursor = position(e));
     game.hoveredTile = tileUnder(point);
     if (e.button === 2) contextOrder(point, e.shiftKey);
@@ -490,9 +531,113 @@ export function createInput(
     else selectAt(end, e.shiftKey);
   }, { signal });
   canvas.addEventListener("dblclick", (e) => {
-    if (game.mode === "playing" && !game.placing && game.commandMode === "default") selectSimilar(position(e), e.shiftKey);
+    if (!touched && game.mode === "playing" && !game.placing && game.commandMode === "default") selectSimilar(position(e), e.shiftKey);
   }, { signal });
   canvas.addEventListener("pointercancel", () => (dragStart = null), { signal });
+
+  // --- Toque ---
+
+  /** Onde fica a marca da construção que se está posicionando: o dedo não tem cursor que a leve. */
+  let spot: THREE.Vector2 | null = null;
+  let spotTile: Tile | null = null;
+  /** Se o próximo arrasto desenha a caixa de seleção em vez de mover o mapa. */
+  let boxing = false;
+  const vector = ({ x, y }: Point) => new THREE.Vector2(x, y);
+  const holdRing = document.createElement("div");
+  holdRing.className = "hold-ring";
+  holdRing.hidden = true;
+  ui.append(holdRing);
+
+  /** A unidade própria mais perto do dedo, que é bem mais largo que o cursor. */
+  function unitNear(point: THREE.Vector2, reach: number): Unit | undefined {
+    let best: { unit: Unit; distance: number } | undefined;
+    for (const unit of game.snap.units) {
+      if (unit.owner !== game.localPlayer) continue;
+      const distance = bodyOnScreen(unit).distanceTo(point);
+      if (distance <= reach && (!best || distance < best.distance)) best = { unit, distance };
+    }
+    return best?.unit;
+  }
+
+  /** Um toque só faz as vezes dos dois botões do mouse: escolhe o que é do jogador e, no resto, dá a ordem. */
+  function tap(point: THREE.Vector2): void {
+    const queued = game.queueing;
+    const ground = groundAt(point);
+    if (game.commandMode !== "default" && game.selectedUnits.length) return runCommandMode(ground, point, queued);
+    if (game.placing) {
+      spotTile = game.tileAt(ground.x, ground.z);
+      // Num computador com tela de toque não há os botões de confirmar.
+      if (!touchScreen) {
+        game.hoveredTile = spotTile;
+        construct(false);
+      }
+      return;
+    }
+    if (!game.selectedUnits.length) {
+      const unit = unitNear(point, 22);
+      return unit ? selectUnits([unit], false) : selectAt(point, false);
+    }
+    // No meio de uma luta, o toque é no inimigo.
+    if (!game.trading && nearestUnit(ground, point, 1.3, visibleEnemy)) return contextOrder(point, queued);
+    const near = unitNear(point, 22);
+    if (near) {
+      if (!game.selectedUnits.includes(near.id)) return selectUnits([near], queued);
+      // Bem em cima de alguém do grupo, fica só ele; ao lado, é uma ordem.
+      if (unitNear(point, 12)) return selectUnits([near], false);
+    }
+    const b = buildingUnder(point, ground);
+    if (b?.owner === game.localPlayer && !(hasCitizen() && employs(b)) && !(game.trading && game.isOwnMarket(b))) return selectAt(point, false);
+    contextOrder(point, queued);
+  }
+
+  function similar(point: THREE.Vector2): void {
+    const unit = unitNear(point, 26);
+    if (unit) selectUnits(game.snap.units.filter((u) => u.owner === game.localPlayer && u.kind === unit.kind && inView(u)), false);
+  }
+
+  const playing = () => game.mode === "playing";
+  bindGestures(canvas, signal, {
+    tap: (at) => playing() && tap(vector(at)),
+    doubleTap(at) {
+      if (!playing()) return;
+      if (game.placing || game.commandMode !== "default" || !unitNear(vector(at), 26)) tap(vector(at));
+      else similar(vector(at));
+    },
+    hold(at) {
+      if (playing() && !game.placing && game.commandMode === "default") contextOrder(vector(at), game.queueing);
+    },
+    holding(at) {
+      holdRing.hidden = !at || !playing() || game.placing !== null;
+      if (at) holdRing.style.transform = `translate(${at.x}px, ${at.y}px)`;
+    },
+    pan: (dx, dy) => playing() && view.drag(dx, dy),
+    pinch: (scale, center) => playing() && view.pinch(scale, center),
+    grabs(at) {
+      if (game.placing) {
+        const area = placement();
+        if (!area) return null;
+        const [x, z] = area.origin.map((v) => v + area.footprint / 2);
+        spot = toScreen(x, game.heightAt(x, z), z);
+        const radius = toScreen(x + area.footprint / 2, game.heightAt(x, z), z - area.footprint / 2).distanceTo(spot);
+        return spot.distanceTo(vector(at)) <= Math.max(44, radius) ? "ghost" : null;
+      }
+      return boxing ? "box" : null;
+    },
+    ghost(dx, dy) {
+      if (!spot) return;
+      spot.add(new THREE.Vector2(dx, dy));
+      spotTile = tileUnder(spot);
+    },
+    box(from, to, done) {
+      if (!playing() || game.placing) return (dragStart = cursor = null), undefined;
+      [dragStart, cursor] = [vector(from), vector(to)];
+      if (!done) return;
+      selectBox(dragStart, cursor, game.queueing);
+      dragStart = cursor = null;
+      boxing = false;
+    },
+    cancelBox: () => void (dragStart = cursor = null),
+  });
 
   function tileUnder(point: THREE.Vector2): Tile {
     const ground = groundAt(point);
@@ -501,10 +646,31 @@ export function createInput(
 
   return {
     selectIdleCitizen,
+    /** Todas as unidades militares à vista, como dois toques em ",". */
+    selectArmy(): void {
+      game.placing = null;
+      game.commandMode = "default";
+      pickArmy = true;
+    },
+    get boxing(): boolean {
+      return boxing;
+    },
+    toggleBoxing(): void {
+      boxing = !boxing;
+    },
+    /** Ergue a construção onde a marca está. */
+    confirmPlacing(): void {
+      const area = placement();
+      if (!area || !game.placing) return;
+      if (game.canPlace(game.placing.kind, area.origin, game.placing.wonder)) construct(game.queueing);
+      else game.showToast("Aí não dá: leve a marca até um lugar em que ela fique verde.");
+    },
     update(dt: number): void {
       if (game.mode !== "playing") dragStart = null;
       if (pickArmy) selectVisibleArmy();
-      game.hoveredTile = cursor ? tileUnder(cursor) : null;
+      if (!game.placing) spot = spotTile = null;
+      else if (touchScreen) spotTile ??= tileUnder(new THREE.Vector2(canvas.clientWidth / 2, canvas.clientHeight * 0.4));
+      game.hoveredTile = cursor ? tileUnder(cursor) : spotTile;
       updateGhost();
       box.hidden = !(dragStart && cursor && dragStart.distanceTo(cursor) > 6);
       if (!box.hidden) {

@@ -1,7 +1,7 @@
 // Grécia: mármore branco, ordens dórica e jônica, frontões, acrotérios e azul egeu.
 
 import { tint, type Rgb } from "../lowpoly";
-import { brazier, BRONZE, bush, cannon, crown, DARK, figure, GOLD, merlons, roundShield, roundTree, spearRack, WOOD, type Ctx, type Style } from "./kit";
+import { beast, brazier, BRONZE, bush, cannon, crown, DARK, figure, GOLD, merlons, roundShield, roundTree, spearRack, WOOD, type Ctx, type Style } from "./kit";
 
 const OLIVE: Rgb = [0.12, 0.18, 0.06];
 const BLACK: Rgb = [0.06, 0.05, 0.05];
@@ -322,6 +322,141 @@ function tower(c: Ctx): void {
   bush(b, 0.36, 0, 0.44, 0.07, OLIVE);
 }
 
+/** Castelo: acrópole murada sobre a rocha, com porta dos leões, torres redondas e o mégaro no alto. */
+function castle(c: Ctx): void {
+  const { b, m, age, primary, accent } = c;
+  const bastion = (x: number, z: number, r: number, h: number) => b.at(x, 0, z, 0, () => {
+    for (let i = 0; i < 8; i++) b.cylinder(0, (h * i) / 8, 0, r * (1.06 - i * 0.008), h / 8, tint(m.wall, i % 2 ? 0.88 : 1.02), 12, r * (1.052 - i * 0.008));
+    b.lathe(0, h, 0, [[r, 0], [r * 1.18, 0.06], [r * 1.18, 0.12]], m.trim, 12);
+    b.lathe(0, h * 0.68, 0, [[r * 1.02, 0], [r * 1.06, 0.02], [r * 1.02, 0.07]], m.paint, 12);
+    if (age >= 1) b.lathe(0, h + 0.12, 0, [[r * 1.28, 0], [r * 0.6, r * 0.42], [0, r * 0.75]], m.roof, 14, 0.8);
+    else for (let i = 0; i < 8; i++) b.box(Math.cos(i * 0.785) * r, h + 0.12, Math.sin(i * 0.785) * r, 0.09, 0.09, 0.09, m.trim);
+    if (age >= 1) b.lathe(0, h + 0.1 + r * 0.75, 0, [[0.03, 0], [0.045, 0.05], [0, 0.14]], GOLD, 6);
+  });
+  // Rocha e muralha ciclópica
+  b.masonry(0, 0, 0, 2.76, 0.3, 2.76, tint(m.stone, 0.85), { inset: 0.1, course: 0.15, block: 0.34, vary: 0.4 });
+  b.paving(0, 0.305, 0, 2.5, 2.5, tint(m.trim, 0.82));
+  for (const [x, z] of [[1.24, 0.5], [1.26, -0.4], [-0.9, 1.25], [0.86, 1.26]]) bush(b, x, 0.1, z, 0.11, OLIVE);
+  b.steps(0, 0, 1.1, 0.5, 0.3, 0.3, 5, m.trim);
+  b.at(0, 0.3, 0, 0, () => {
+    b.at(0, 0, -1.12, 0, () => wall(c, 2.2, 0.56));
+    b.at(-1.12, 0, 0, Math.PI / 2, () => wall(c, 2.2, 0.56));
+    b.at(1.12, 0, 0, Math.PI / 2, () => wall(c, 2.2, 0.44));
+    for (const s of [-1, 1]) b.at(s * 0.72, 0, 1.12, 0, () => wall(c, 0.76, 0.44));
+    bastion(-1.1, -1.1, 0.24, 1.05);
+    bastion(1.1, -1.1, 0.24, 1.0);
+    bastion(-1.1, 1.1, 0.23, 0.78);
+    bastion(1.1, 1.1, 0.23, 0.78);
+    // Porta dos leões
+    b.at(0, 0, 1.12, 0, () => {
+      for (const s of [-1, 1]) b.masonry(s * 0.27, 0, 0, 0.2, 0.62, 0.26, m.wall, { course: 0.12, block: 0.2 });
+      b.box(0, 0, 0.02, 0.36, 0.5, 0.1, DARK);
+      b.box(0, 0.5, 0, 0.76, 0.12, 0.3, m.trim);
+      b.plate([[-0.3, 0], [0.3, 0], [0, 0.34]], 0, 0.62, 0.12, 0.18, primary);
+      b.box(0, 0.62, 0.13, 0.05, 0.22, 0.03, accent);
+      for (const s of [-1, 1]) b.beam([s * 0.2, 0.65, 0.14], [s * 0.05, 0.82, 0.14], 0.07, GOLD);
+    });
+    // Mégaro sobre o estilóbata, com pórtico e frontão
+    b.at(-0.1, 0, -0.34, 0, () => {
+      stylobate(c, 1.5, 1.2, 0.18);
+      b.at(0, 0.18, 0, 0, () => {
+        b.masonry(0, 0, -0.12, 1.06, 0.86, 0.76, m.wall, { vary: 0.13 });
+        meander(c, 0.74, 1.06, 0.52, 0.07);
+        b.at(0, 0, 0.26, 0, () => b.opening(0, 0, 0, 0.24, 0.56, DARK, m.trim, 0.04));
+        b.spread(5, 1.1, (x) => column(c, x, 0, 0.44, 0.86, 0.055));
+        for (const z of [-0.4, -0.12, 0.16]) for (const s of [-1, 1]) column(c, s * 0.6, 0, z, 0.86, 0.05);
+        entablature(c, 0.86, 1.32, 1.08, 0.18);
+        if (age >= 2) {
+          // Tambor e cúpula bizantinos
+          b.box(0, 1.04, 0, 1.3, 0.06, 1.06, m.roof);
+          b.cylinder(0, 1.1, 0, 0.42, 0.24, m.wall, 16);
+          for (let i = 0; i < 8; i++) b.at(0, 0, 0, (i + 0.5) * (Math.PI / 4), () => b.at(0, 0, 0.415, 0, () => b.arch(0, 1.13, 0, 0.1, 0.17, DARK, m.trim, 0.02)));
+          b.dome(0, 1.34, 0, 0.45, 0.4, age === 3 ? m.paint : m.roof, 16, 0.88);
+          b.lathe(0, 1.72, 0, [[0.04, 0], [0.05, 0.06], [0, 0.18]], GOLD, 6);
+        } else {
+          b.gable(0, 1.04, 0, 1.44, 1.22, 0.36, m.roof, { front: primary, trim: m.trim, spacing: age ? 0.09 : 0 });
+          acroteria(c, 1.36, 1.06, 0.37, 0.57, 0.18);
+          roundShield(b, 0, 1.18, 0.6, 0.1, accent, GOLD);
+        }
+      });
+    });
+    athena(c, 0.76, 0.42, 0.62);
+    b.spread(3, 0.5, (x, i) => roundShield(b, -0.7 + x, 0.2, 1.2, 0.09, i % 2 ? accent : primary, BRONZE));
+    spearRack(b, -0.72, 0.66, 0.3);
+    flag(c, 0.5, 1.18, 1.1);
+    if (age >= 3) for (const x of [-0.62, 0.62]) cannon(b, x, 0.46, 1.1, 0, 0.8);
+  });
+}
+
+/** Palácio Imperial: o palácio macedônio, com mégaro de dois andares, estoas em volta do pátio e o rei a cavalo. */
+function palace(c: Ctx): void {
+  const { b, m, age, primary, accent } = c;
+  b.masonry(0, 0, 0, 3.72, 0.18, 3.72, m.stone);
+  b.paving(0, 0.185, 0.3, 3.6, 3.0, tint(m.trim, 0.88));
+  b.steps(0, 0, 1.68, 1.3, 0.18, 0.2, 4, m.trim);
+  b.at(0, 0.18, 0, 0, () => {
+    // Pavilhões dos dois lados do salão
+    for (const s of [-1, 1]) b.at(s * 1.36, 0, -1.16, 0, () => {
+      stoa(c, 0.86, 1.0, 0.62, 4);
+      b.at(0, 0.75, 0, 0, () => stoa(c, 0.82, 0.92, 0.46, 4));
+      b.at(0, 1.34, 0, 0, () => {
+        b.gable(0, 0, 0, 0.98, 1.1, 0.24, m.roof, { front: primary, trim: m.trim, spacing: age ? 0.09 : 0 });
+        acroteria(c, 0.92, 0.02, 0.24, 0.52, 0.15);
+      });
+    });
+    // Mégaro sobre três degraus altos
+    b.at(0, 0, -0.96, 0, () => {
+      stylobate(c, 1.84, 1.72, 0.24);
+      b.at(0, 0.24, 0, 0, () => {
+        b.masonry(0, 0, -0.14, 1.3, 1.16, 1.16, m.wall, { vary: 0.13 });
+        meander(c, 1.02, 1.3, 1.16, 0.09);
+        b.at(0, 0, 0.44, 0, () => {
+          b.opening(0, 0, 0, 0.3, 0.76, DARK, GOLD, 0.05);
+          for (const s of [-1, 1]) roundShield(b, s * 0.42, 0.62, 0, 0.12, primary, GOLD);
+        });
+        b.spread(6, 1.44, (x) => column(c, x, 0, 0.68, 1.16, 0.064));
+        for (const z of [-0.68, -0.34, 0, 0.34]) for (const s of [-1, 1]) column(c, s * 0.74, 0, z, 1.16, 0.058);
+        entablature(c, 1.16, 1.66, 1.6, 0.22);
+        if (age >= 2) {
+          // Salão coroado por cúpula, à moda de Constantinopla
+          b.box(0, 1.38, 0, 1.64, 0.08, 1.56, m.roof);
+          b.cylinder(0, 1.46, -0.04, 0.56, 0.28, m.wall, 18);
+          for (let i = 0; i < 10; i++) b.at(0, 0, -0.04, (i + 0.5) * (Math.PI / 5), () => b.at(0, 0, 0.555, 0, () => b.arch(0, 1.5, 0, 0.12, 0.2, DARK, GOLD, 0.02)));
+          b.dome(0, 1.74, -0.04, 0.6, 0.52, age === 3 ? m.paint : m.roof, 18, 0.88);
+          b.lathe(0, 2.24, -0.04, [[0.06, 0], [0.07, 0.08], [0.02, 0.14], [0.04, 0.19], [0, 0.28]], GOLD, 7);
+          b.gable(0, 1.38, 0.64, 1.1, 0.4, 0.28, m.roof, { front: primary, trim: GOLD, spacing: 0.09 });
+        } else {
+          b.gable(0, 1.38, 0, 1.8, 1.74, 0.46, m.roof, { front: primary, trim: GOLD, spacing: age ? 0.09 : 0 });
+          b.spread(7, 1.1, (x, i) => figure(b, x, 1.41, 0.885, 0.33 - Math.abs(i - 3) * 0.07, i === 3 ? GOLD : accent));
+          acroteria(c, 1.7, 1.42, 0.47, 0.83, 0.26);
+        }
+      });
+    });
+    // Estoas do pátio
+    for (const s of [-1, 1]) {
+      b.at(s * 1.52, 0, 0.6, Math.PI / 2, () => {
+        for (const z of [-0.16, 0.16]) b.spread(6, 1.42, (x) => column(c, x, 0, z, 0.58, 0.038));
+        entablature(c, 0.58, 1.54, 0.42, 0.14);
+        b.at(0, 0.72, 0, Math.PI / 2, () => b.gable(0, 0, 0, 0.54, 1.62, 0.16, m.roof, { trim: m.trim, spacing: age ? 0.09 : 0, front: primary }));
+      });
+      brazier(b, s * 0.78, 0, 1.6, 0.34);
+      roundTree(b, s * 1.0, 1.02, 0.66, OLIVE);
+      figure(b, s * 0.62, 0, 0.3, 0.42, tint(m.trim, 1.05));
+    }
+    // O rei a cavalo, em ouro
+    b.at(0, 0, 0.86, 0, () => {
+      b.masonry(0, 0, 0, 0.5, 0.1, 0.76, m.stone);
+      b.masonry(0, 0.1, 0, 0.36, 0.26, 0.62, m.trim, { vary: 0.14 });
+      b.box(0, 0.36, 0, 0.42, 0.04, 0.68, m.paint);
+      beast(b, 0, 0.4, 0, 0.62, GOLD);
+      figure(b, 0, 0.62, -0.05, 0.44, GOLD);
+      b.beam([0.12, 0.92, 0], [0.16, 1.1, 0.42], 0.024, BRONZE);
+    });
+    flag(c, 1.0, 1.58, 1.5);
+    flag(c, -1.3, 1.58, 1.5);
+  });
+}
+
 export const grecia: Style = {
   palettes: [
     { wall: [0.72, 0.58, 0.4], stone: [0.52, 0.46, 0.38], trim: [0.66, 0.52, 0.34], column: [0.52, 0.09, 0.05], roof: [0.4, 0.22, 0.1], paint: [0.1, 0.26, 0.46] },
@@ -330,7 +465,12 @@ export const grecia: Style = {
     { wall: [0.94, 0.94, 0.94], stone: [0.66, 0.66, 0.66], trim: [0.96, 0.95, 0.93], column: [0.96, 0.96, 0.95], roof: [0.46, 0.14, 0.06], paint: [0.03, 0.2, 0.62] },
   ],
   crop: "olives",
-  house, wall, flag, monument, column, cityCenter, temple, library, barracks, tower,
+  house, wall, flag, monument, column, cityCenter, temple, library, barracks, tower, castle, palace,
+  villageHall(c) {
+    stylobate(c, 1.5, 1.14, 0.1);
+    c.b.at(0, 0.1, -0.1, 0, () => house(c, 1.16, 0.72, 0.58));
+    c.b.at(0, 0.1, 0.42, 0, () => stoa(c, 1.3, 0.24, 0.42, 6));
+  },
   shed(c, w, d, h) {
     const { b, m, age } = c;
     for (const sx of [-1, 0, 1]) for (const sz of [-1, 1]) column(c, sx * (w / 2 - 0.05), 0, sz * (d / 2 - 0.05), h, 0.034);

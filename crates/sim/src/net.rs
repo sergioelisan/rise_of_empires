@@ -19,8 +19,24 @@ pub struct MatchHandshake {
     pub mapSeed: u64,
     pub mapKind: MapKind,
     pub mapSize: MapSize,
+    /// Lado do mapa nas regras do anfitrião, preenchido por ele. Versões diferentes do jogo podem dar o
+    /// mesmo nome a tamanhos diferentes.
+    #[serde(default)]
+    pub mapTiles: u32,
     pub hostNation: String,
     pub clientNation: String,
+}
+
+impl MatchHandshake {
+    /// Preenche o que o outro lado confere em `check`.
+    pub fn signed(self) -> Self {
+        Self { mapTiles: self.mapSize.tiles(), ..self }
+    }
+
+    /// Recusa a partida se o anfitrião geraria outro mapa.
+    pub fn check(&self) -> Result<(), String> {
+        if self.mapTiles == self.mapSize.tiles() { Ok(()) } else { Err("o anfitrião usa outra versão do jogo".into()) }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -72,7 +88,7 @@ impl LockstepSession {
             tickInTurn: 0,
             desyncDetected: false,
             lastVerifiedChecksum: 0,
-            handshake: Some(handshake),
+            handshake: Some(handshake.signed()),
             listener: Some(listener),
             stream: None,
             readBuf: String::new(),
@@ -177,20 +193,22 @@ impl LockstepSession {
             }
         }
         for msg in incoming {
-            self.handleIncoming(msg);
+            self.handleIncoming(msg)?;
         }
         Ok(())
     }
 
-    fn handleIncoming(&mut self, msg: NetMessage) {
+    fn handleIncoming(&mut self, msg: NetMessage) -> Result<(), String> {
         match msg {
             NetMessage::Handshake(hs) => {
+                hs.check()?;
                 self.handshake = Some(hs);
             }
             NetMessage::Turn { turn, commands, checksum, .. } => {
                 self.remoteQueue.insert(turn, (commands, checksum));
             }
         }
+        Ok(())
     }
 
     fn sendMessage(&mut self, msg: &NetMessage) -> Result<(), String> {
@@ -272,7 +290,8 @@ mod tests {
         let hs = MatchHandshake {
             mapSeed: 77,
             mapKind: MapKind::Plains,
-            mapSize: MapSize::Medium,
+            mapSize: MapSize::Small,
+            mapTiles: 0,
             hostNation: "roma".into(),
             clientNation: "grecia".into(),
         };

@@ -1,3 +1,5 @@
+import { onTap } from "./touch";
+
 type Child = Node | string | null | false | undefined;
 
 /** Cria um elemento: `h("div.card", { title }, "texto", outro)`. */
@@ -29,9 +31,11 @@ interface ButtonOptions {
   tip?: Tip;
 }
 
-/** Age já ao apertar, pois o painel pode ser refeito antes de soltar; o teclado chega como `click`. */
-export function onPress(element: HTMLElement, action: (e: MouseEvent) => void): void {
+/** Com o mouse, age já ao apertar, pois o painel pode ser refeito antes de soltar; o teclado chega como `click`. */
+export function onPress(element: HTMLElement, action: (e: MouseEvent | TouchEvent) => void, onHold?: () => void): void {
+  onTap(element, action, onHold);
   element.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch") return;
     e.preventDefault();
     if (e.button === 0) action(e);
   });
@@ -41,7 +45,7 @@ export function onPress(element: HTMLElement, action: (e: MouseEvent) => void): 
 }
 
 /** Botão que age ao pressionar, como no cliente original, e também pelo teclado. */
-export function button(label: string, action: (e: MouseEvent) => void, options: ButtonOptions = {}): HTMLButtonElement {
+export function button(label: string, action: (e: MouseEvent | TouchEvent) => void, options: ButtonOptions = {}): HTMLButtonElement {
   const { icon, hotkey, note, badge, disabled = false, active, primary, tip } = options;
   const element = h("button", { type: "button" },
     icon && h("img", { src: icon, alt: "" }),
@@ -53,8 +57,10 @@ export function button(label: string, action: (e: MouseEvent) => void, options: 
   element.classList.toggle("primary", Boolean(primary));
   // `aria-disabled` em vez de `disabled` mantém a dica visível ao passar o mouse.
   element.ariaDisabled = String(disabled);
-  if (disabled) element.addEventListener("pointerdown", (e) => e.preventDefault());
-  else onPress(element, action);
+  if (disabled) {
+    element.addEventListener("pointerdown", (e) => e.pointerType !== "touch" && e.preventDefault());
+    onTap(element, null);
+  } else onPress(element, action);
   if (tip) tips.set(element, tip);
   return element;
 }

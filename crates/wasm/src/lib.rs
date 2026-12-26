@@ -47,6 +47,8 @@ pub struct Game {
     world: Option<SimWorld>,
     campaign: Option<CampaignState>,
     net: Option<Lockstep>,
+    /// O último mapa gerado: a partida costuma começar no que a prévia do menu acabou de mostrar.
+    lastMap: Option<((MapKind, MapSize, u64), MapGrid)>,
 }
 
 #[derive(Deserialize)]
@@ -80,6 +82,7 @@ enum Request {
     CanPlace { player: PlayerId, kind: String, tile: (u32, u32), wonder: Option<String> },
     WorkerSlots { kind: String, tile: (u32, u32), footprint: u32 },
     Efficiency { player: PlayerId, kind: String, center: (u32, u32) },
+    Quota { player: PlayerId, kind: String, center: (u32, u32) },
     Checksum,
     Save,
     Load { ron: String },
@@ -112,9 +115,17 @@ impl Game {
         self.campaign.as_mut().ok_or_else(|| "nenhuma campanha aberta".into())
     }
 
+    fn map(&mut self, key: (MapKind, MapSize, u64)) -> &MapGrid {
+        if self.lastMap.as_ref().is_none_or(|(last, _)| *last != key) {
+            let (kind, size, seed) = key;
+            self.lastMap = Some((key, MapGrid::generate(kind, size.tiles(), size.tiles(), seed)));
+        }
+        &self.lastMap.as_ref().expect("gerado acima").1
+    }
+
     fn startMatch(
         &mut self,
-        (map, size, seed): (MapKind, MapSize, u64),
+        map: (MapKind, MapSize, u64),
         a: &str,
         b: &str,
         ai: AiDifficulty,
@@ -123,7 +134,7 @@ impl Game {
         for id in [a, b] {
             data.nation(id).ok_or_else(|| format!("civilizacao desconhecida: {id}"))?;
         }
-        let map = MapGrid::generate(map, size.tiles(), size.tiles(), seed);
+        let map = self.map(map).clone();
         self.world = Some(SimWorld::newMatchWithAi(map, data, a, b, ai));
         Ok(())
     }
@@ -143,7 +154,7 @@ impl Game {
                 Value::Null
             }
             Request::MapPreview { seed, map, size } => {
-                view::mapPreview(&MapGrid::generate(map, size.tiles(), size.tiles(), seed))
+                view::mapPreview(self.map((map, size, seed)))
             }
             Request::Step { commands, ticks } => {
                 let world = self.world()?;
@@ -163,6 +174,7 @@ impl Game {
             Request::Efficiency { player, kind, center } => {
                 json!(self.world()?.efficiencyPct(player, &kind, center))
             }
+            Request::Quota { player, kind, center } => view::quota(self.world()?, player, &kind, center),
             Request::Checksum => json!(format!("{:016x}", self.world()?.checksum())),
             Request::Save => json!(serializeWorld(self.world()?)?),
             Request::Load { ron } => {
@@ -199,7 +211,7 @@ impl Game {
                 let target = &camp.provinces[province];
                 self.net = None;
                 self.startMatch(
-                    (target.mapKind, MapSize::Medium, target.mapSeed),
+                    (target.mapKind, MapSize::Small, target.mapSeed),
                     &camp.playerNation,
                     &target.nationId,
                     target.difficulty,
@@ -358,7 +370,7 @@ mod tests {
 
     #[test]
     fn everyMapSizeStartsAndMatchesItsPreview() {
-        for (size, tiles) in [("Medium", 96), ("Large", 128), ("Huge", 160)] {
+        for (size, tiles) in [("Small", 128), ("Medium", 256), ("Large", 512), ("Huge", 1024)] {
             let map = json!({"seed": 9, "map": "InlandSea", "size": size});
             let mut request = map.clone();
             request["op"] = json!("mapPreview");

@@ -35,7 +35,7 @@ export interface Ctx {
   accent: Rgb;
 }
 
-export type Crop = "wheat" | "vines" | "olives" | "canal" | "rice";
+export type Crop = "wheat" | "vines" | "olives" | "canal" | "rice" | "maize";
 
 export interface Style {
   palettes: [Materials, Materials, Materials, Materials];
@@ -54,11 +54,20 @@ export interface Style {
   tree(c: Ctx, x: number, z: number, scale: number): void;
   /** Estátua ou marco típico, com cerca de 0,6 de altura em escala 1. */
   monument(c: Ctx, x: number, z: number, scale: number): void;
+  /** O Centro Urbano de uma cidade média; os outros tamanhos partem dele em `centers.ts`. */
   cityCenter(c: Ctx): void;
+  /** Sede do Centro Urbano pequeno, com cerca de 1,7 x 1,3 em volta da origem. */
+  villageHall(c: Ctx): void;
   temple(c: Ctx): void;
   library(c: Ctx): void;
+  /** Biblioteca de pesquisas, de base 2x2; sem ela, vale a de `libraries.ts`. */
+  archive?(c: Ctx): void;
   barracks(c: Ctx): void;
   tower(c: Ctx): void;
+  /** Fortaleza de base 3x3 onde vive o General. */
+  castle(c: Ctx): void;
+  /** Palácio Imperial, de base 4x4: a construção mais rica da cidade. */
+  palace(c: Ctx): void;
 }
 
 /** Figura humana em pé, para estátuas. */

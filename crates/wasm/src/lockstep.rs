@@ -44,6 +44,7 @@ impl Lockstep {
 
     /// Host: deixa o handshake pronto para envio assim que o oponente conectar.
     pub fn host(handshake: MatchHandshake) -> Result<Self, String> {
+        let handshake = handshake.signed();
         let mut session = Self::new(NetRole::Host, Some(handshake.clone()));
         session.send(&NetMessage::Handshake(handshake))?;
         Ok(session)
@@ -73,7 +74,10 @@ impl Lockstep {
             return Ok(());
         }
         match ron::from_str(line).map_err(|e| format!("pacote invalido: {e}"))? {
-            NetMessage::Handshake(hs) => self.handshake = Some(hs),
+            NetMessage::Handshake(hs) => {
+                hs.check()?;
+                self.handshake = Some(hs);
+            }
             NetMessage::Turn { turn, commands, checksum, .. } => {
                 self.remoteQueue.insert(turn, (commands, checksum));
             }
@@ -123,6 +127,16 @@ impl Lockstep {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Um anfitrião de antes dos tamanhos atuais chamava 128 tiles de `Large`.
+    #[test]
+    fn refusesHostsThatWouldPlayAnotherMap() {
+        let line = r#"Handshake((mapSeed:1,mapKind:Plains,mapSize:Large,hostNation:"roma",clientNation:"grecia"))"#;
+        let mut client = Lockstep::client();
+        assert!(client.receive(line).unwrap_err().contains("outra versão"));
+        assert!(client.handshake.is_none());
+    }
+
     use roeSim::{AiDifficulty, FormationKind, GameData, LockstepSession, MapGrid, MapKind, MapSize, Vec2Fx};
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpStream;
@@ -134,7 +148,8 @@ mod tests {
         let hs = MatchHandshake {
             mapSeed: 77,
             mapKind: MapKind::Plains,
-            mapSize: MapSize::Medium,
+            mapSize: MapSize::Small,
+            mapTiles: 0,
             hostNation: "roma".into(),
             clientNation: "grecia".into(),
         };

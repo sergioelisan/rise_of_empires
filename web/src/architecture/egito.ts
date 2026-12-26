@@ -405,6 +405,140 @@ function tower(c: Ctx): void {
   if (age >= 2) brazier(b, 0, 2.09, 0, 0.22);
 }
 
+/** Castelo: fortaleza de tijolo com muralha dupla, portão migdol entre torreões e a torre do comandante. */
+function castle(c: Ctx): void {
+  const { b, m, age, primary, accent } = c;
+  const turret = (x: number, z: number, w: number, h: number) => b.at(x, 0, z, 0, () => {
+    b.masonry(0, 0, 0, w, h, w, m.wall, { inset: 0.035, course: 0.085, block: 0.15 });
+    glyphs(c, h * 0.7, w - 0.045, w - 0.045, 0.06);
+    b.box(0, h, 0, w, 0.04, w, m.trim);
+    crown(b, h + 0.04, w, w, 0.11, m.trim, { round: true });
+  });
+  // Antemuro baixo e fosso
+  b.masonry(0, 0, 0, 2.76, 0.16, 2.76, tint(m.stone, 0.9), { inset: 0.05 });
+  b.paving(0, 0.165, 0, 2.6, 2.6, m.stone);
+  b.at(0, 0.16, 0, 0, () => {
+    b.at(0, 0, -1.14, 0, () => wall(c, 2.2, 0.68));
+    b.at(-1.14, 0, 0, Math.PI / 2, () => wall(c, 2.2, 0.68));
+    b.at(1.14, 0, 0, Math.PI / 2, () => wall(c, 2.2, 0.5));
+    for (const s of [-1, 1]) b.at(s * 0.84, 0, 1.14, 0, () => wall(c, 0.6, 0.5));
+    turret(-1.12, -1.12, 0.42, 1.15);
+    turret(1.12, -1.12, 0.42, 1.1);
+    turret(-1.12, 1.12, 0.36, 0.76);
+    turret(1.12, 1.12, 0.36, 0.76);
+    turret(1.14, 0.02, 0.3, 0.7);
+    // Migdol: dois torreões altos com janelas do harém e o portão recuado
+    for (const s of [-1, 1]) b.at(s * 0.4, 0, 1.08, 0, () => {
+      pylon(c, 0.42, 0.42, 1.02);
+      crown(b, 1.15, 0.36, 0.36, 0.09, m.trim, { round: true });
+    });
+    b.at(0, 0, 0.98, 0, () => {
+      b.masonry(0, 0.52, 0, 0.44, 0.3, 0.26, m.wall);
+      b.box(0, 0, 0.06, 0.4, 0.52, 0.08, DARK);
+      b.at(0, 0.66, 0.14, 0, () => {
+        roundShield(b, 0, 0, 0, 0.06, RED, GOLD);
+        for (const s of [-1, 1]) b.beam([s * 0.05, 0, 0.02], [s * 0.17, 0.03, 0.02], 0.03, TEAL);
+      });
+      cavetto(c, 0.82, 0.42, 0.24, 0.09);
+    });
+    // Torre do comandante, em talude
+    b.at(-0.16, 0, -0.42, 0, () => {
+      b.masonry(0, 0, 0, 1.24, 1.0, 1.0, m.wall, { inset: 0.07, vary: 0.2 });
+      glyphs(c, 0.76, 1.14, 0.9, 0.08);
+      glyphs(c, 0.58, 1.165, 0.925, 0.08);
+      b.at(0, 0, 0.5, 0, () => b.opening(0, 0, -0.01, 0.22, 0.44, DARK, GOLD, 0.04));
+      for (const s of [-1, 1]) b.at(s * 0.36, 0, 0.485, 0, () => banner(b, 0, 0.06, 0.02, 0.18, 0.42, s > 0 ? primary : accent, GOLD));
+      cavetto(c, 1.0, 1.1, 0.86, 0.13);
+      crown(b, 1.13, 1.18, 0.94, 0.12, m.trim, { round: true });
+      b.at(-0.1, 1.13, -0.06, 0, () => {
+        b.masonry(0, 0, 0, 0.64, 0.42, 0.56, m.wall, { inset: 0.03, vary: 0.2 });
+        b.faces(0.62, 0.54, () => b.spread(2, 0.26, (x) => b.opening(x, 0.14, 0, 0.07, 0.17, DARK, m.trim, 0.018)));
+        cavetto(c, 0.42, 0.58, 0.5, 0.1);
+        if (age >= 2) {
+          b.dome(0, 0.52, 0, 0.24, 0.27, age >= 3 ? TEAL : m.trim, 14);
+          b.lathe(0, 0.78, 0, [[0.025, 0], [0.045, 0.05], [0, 0.16]], GOLD, 6);
+        } else brazier(b, 0, 0.52, 0, 0.26);
+      });
+    });
+    chariot(c, 0.62, 0.5, -0.6, 0.95);
+    spearRack(b, -0.68, 0.56, 0.3);
+    palm(b, 0.78, -0.3, 0.72, 0.1);
+    for (const s of [-1, 1]) {
+      sphinx(c, s * 0.26, 1.44 - 0.12, 0.22);
+      flag(c, s * 0.68, 1.26, 1.35);
+    }
+    if (age >= 3) for (const x of [-0.86, 0.86]) cannon(b, x, 0.52, 1.12, 0, 0.8);
+  });
+}
+
+/** Palácio Imperial: pilono monumental com colossos, avenida de esfinges, tanques e o salão do trono em três andares. */
+function palace(c: Ctx): void {
+  const { b, m, age, primary, accent } = c;
+  b.masonry(0, 0, 0, 3.72, 0.12, 3.72, m.stone, { inset: 0.03 });
+  b.paving(0, 0.125, 0.4, 3.6, 2.8, tint(m.trim, 0.86));
+  b.at(0, 0.12, 0, 0, () => {
+    // Salão hipostilo e, sobre ele, o salão do trono
+    b.at(0, 0, -1.06, 0, () => {
+      b.masonry(0, 0, 0, 3.3, 0.94, 1.36, m.wall, { inset: 0.06, vary: 0.2 });
+      for (const y of [0.74, 0.54]) glyphs(c, y, 3.2, 1.27, 0.09);
+      cavetto(c, 0.94, 3.18, 1.24, 0.16);
+      b.spread(12, 3.0, (x) => column(c, x, 0, 0.86, 0.78, 0.056));
+      b.box(0, 0.78, 0.82, 3.16, 0.08, 0.3, m.trim);
+      b.at(0, 0, 0.82, 0, () => cavetto(c, 0.86, 3.12, 0.26, 0.12));
+      b.at(0, 0, 0.66, 0, () => b.opening(0, 0, 0, 0.36, 0.64, DARK, GOLD, 0.05));
+      b.at(0, 1.1, -0.06, 0, () => {
+        b.masonry(0, 0, 0, 1.84, 0.56, 0.98, m.wall, { inset: 0.04, vary: 0.2 });
+        glyphs(c, 0.4, 1.78, 0.92, 0.08);
+        cavetto(c, 0.56, 1.74, 0.88, 0.14);
+        // Janela das aparições, com o disco solar alado
+        b.at(0, 0, 0.47, 0, () => {
+          b.opening(0, 0.06, 0, 0.34, 0.3, DARK, GOLD, 0.05);
+          b.box(0, 0, 0.06, 0.6, 0.08, 0.14, primary);
+          roundShield(b, 0, 0.47, 0, 0.08, RED, GOLD);
+          for (const s of [-1, 1]) for (const [k, len] of [[0, 0.46], [1, 0.34]] as const) b.beam([s * 0.08, 0.48 - k * 0.045, 0.02], [s * len, 0.51 - k * 0.055, 0.02], 0.04, k ? TEAL : GOLD);
+        });
+        b.at(0, 0.7, -0.04, 0, () => {
+          b.masonry(0, 0, 0, 0.98, 0.4, 0.62, m.wall, { inset: 0.03, vary: 0.2 });
+          b.faces(0.95, 0.6, (length) => b.spread(Math.round(length / 0.18), length - 0.18, (x) => b.opening(x, 0.12, 0, 0.06, 0.18, DARK, m.trim, 0.018)));
+          cavetto(c, 0.4, 0.92, 0.56, 0.12);
+          if (age >= 2) {
+            b.dome(0, 0.52, 0, 0.26, 0.3, age >= 3 ? TEAL : GOLD, 14);
+            b.lathe(0, 0.8, 0, [[0.03, 0], [0.05, 0.05], [0, 0.18]], GOLD, 6);
+          } else b.addPyramidRoof(v2(0, 0), 0.52, v2(0.66, 0.5), 0.3, GOLD);
+        });
+      });
+      // Toldos nos terraços laterais
+      for (const s of [-1, 1]) b.at(s * 1.26, 1.1, 0, 0, () => {
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * 0.2, 0, sz * 0.3, 0.03, 0.28, 0.03, WOOD);
+        for (let i = 0; i < 5; i++) b.box((i - 2) * 0.095, 0.28, 0, 0.095, 0.022, 0.72, i % 2 ? m.trim : primary);
+      });
+    });
+    // Tanques com palmeiras, dos dois lados da avenida
+    for (const s of [-1, 1]) {
+      b.box(s * 1.18, 0, 0.42, 0.66, 0.06, 0.9, m.trim);
+      b.box(s * 1.18, 0.045, 0.42, 0.54, 0.02, 0.78, WATER);
+      for (const [x, z] of [[-0.1, -0.22], [0.12, 0.02], [-0.06, 0.24]]) b.cylinder(s * 1.18 + x, 0.065, 0.42 + z, 0.05, 0.008, [0.16, 0.4, 0.14], 7);
+      palm(b, s * 1.62, 0.1, 0.86, -0.08 * s);
+      palm(b, s * 1.62, 0.78, 0.74, -0.08 * s);
+      for (const z of [0.2, 0.62]) sphinx(c, s * 0.42, z, 0.34);
+    }
+    // Pilono de entrada, com mastros e colossos do faraó
+    for (const s of [-1, 1]) {
+      b.at(s * 0.86, 0, 1.24, 0, () => pylon(c, 1.24, 0.42, 1.18));
+      pharaoh(c, s * 0.46, 0, 1.6, 0.72);
+      obelisk(c, s * 1.52, 1.66, 0.98);
+      for (const x of [0.7, 1.1]) flag(c, s * x, 1.5, 1.72);
+    }
+    b.at(0, 0, 1.24, 0, () => {
+      b.masonry(0, 0.62, 0, 0.5, 0.24, 0.3, m.wall);
+      cavetto(c, 0.86, 0.48, 0.28, 0.12);
+      b.box(0, 0, 0.04, 0.46, 0.62, 0.1, DARK);
+      b.box(0, 0.66, 0.155, 0.36, 0.09, 0.02, primary);
+      b.box(0, 0.68, 0.165, 0.1, 0.05, 0.02, accent);
+    });
+  });
+}
+
 export const egito: Style = {
   palettes: [
     { wall: [0.45, 0.3, 0.16], stone: [0.36, 0.25, 0.15], trim: [0.66, 0.49, 0.28], column: [0.6, 0.43, 0.22], roof: [0.6, 0.44, 0.2], paint: RED },
@@ -413,7 +547,11 @@ export const egito: Style = {
     { wall: [0.69, 0.57, 0.38], stone: [0.46, 0.31, 0.23], trim: [0.92, 0.84, 0.66], column: [0.88, 0.76, 0.56], roof: [0.7, 0.54, 0.3], paint: TEAL },
   ],
   crop: "canal",
-  house, wall, flag, monument, column, cityCenter, temple, library, barracks, tower,
+  house, wall, flag, monument, column, cityCenter, temple, library, barracks, tower, castle, palace,
+  villageHall(c) {
+    house(c, 1.36, 0.86, 0.66);
+    for (const s of [-1, 1]) c.b.at(s * 0.36, 0, 0.62, 0, () => pylon(c, 0.36, 0.22, 0.56));
+  },
   shed(c, w, d, h) {
     const { b, m, primary } = c;
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) column(c, sx * (w / 2 - 0.06), 0, sz * (d / 2 - 0.06), h, 0.036);

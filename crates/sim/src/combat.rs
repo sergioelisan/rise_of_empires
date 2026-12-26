@@ -17,7 +17,7 @@ pub struct CombatEvent {
 
 /// Matriz de counters clássica de RTS em porcentagem (100 = neutro).
 /// - Infantaria vence Cavalaria (160%), sofre contra Arqueiros (80%)
-/// - Cavalaria vence Arqueiros (160%) e Cerco (175%), sofre contra Infantaria (70%)
+/// - Cavalaria vence Arqueiros (160%), Cerco e carruagens de suprimentos e de comércio (175%), sofre contra Infantaria (70%)
 /// - Arqueiros vencem Infantaria (150%), sofrem contra Cavalaria (75%)
 /// - Cerco é especialista contra construções (250%), vulnerável em combate direto
 pub fn counterMultiplierPct(attacker: UnitClass, defender: UnitClass) -> i32 {
@@ -26,7 +26,7 @@ pub fn counterMultiplierPct(attacker: UnitClass, defender: UnitClass) -> i32 {
         (Infantry, Cavalry) => 160,
         (Infantry, Archer) => 80,
         (Cavalry, Archer) => 160,
-        (Cavalry, Siege) => 175,
+        (Cavalry, Siege) | (Cavalry, Supply | Trade) => 175,
         (Cavalry, Infantry) => 70,
         (Archer, Infantry) => 150,
         (Archer, Cavalry) => 75,
@@ -48,6 +48,12 @@ pub fn buildingCounterMultiplierPct(attacker: UnitClass) -> i32 {
         UnitClass::Citizen => 45,
         _ => 100,
     }
+}
+
+/// Quem conquista uma cidade sem vida: tropas a pé e a cavalo, incluídos o General e o Imperador. Cerco,
+/// navios e aeronaves só a derrubam.
+pub fn canCaptureCities(class: UnitClass) -> bool {
+    matches!(class, UnitClass::Infantry | UnitClass::Archer | UnitClass::Cavalry)
 }
 
 /// Calcula dano efetivo em inteiros (sempre ao menos 1 ponto de dano).

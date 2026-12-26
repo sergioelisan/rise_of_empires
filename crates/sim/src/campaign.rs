@@ -85,7 +85,7 @@ impl CampaignState {
                 name: "Gália".into(),
                 posNorm: (240, 200),
                 playerOwned: false,
-                nationId: rival("grecia", "roma"),
+                nationId: rival("inglaterra", "vikings"),
                 difficulty: AiDifficulty::Easy,
                 mapSeed: 202,
                 mapKind: MapKind::Rivers,
@@ -97,7 +97,7 @@ impl CampaignState {
                 name: "Grécia".into(),
                 posNorm: (400, 430),
                 playerOwned: false,
-                nationId: rival("grecia", "persia"),
+                nationId: rival("grecia", "cartago"),
                 difficulty: AiDifficulty::Easy,
                 mapSeed: 303,
                 mapKind: MapKind::InlandSea,
@@ -109,7 +109,7 @@ impl CampaignState {
                 name: "Anatólia".into(),
                 posNorm: (560, 250),
                 playerOwned: false,
-                nationId: rival("persia", "grecia"),
+                nationId: rival("otomanos", "roma"),
                 difficulty: AiDifficulty::Normal,
                 mapSeed: 404,
                 mapKind: MapKind::Highlands,
@@ -121,7 +121,7 @@ impl CampaignState {
                 name: "Egito".into(),
                 posNorm: (420, 700),
                 playerOwned: false,
-                nationId: rival("egito", "roma"),
+                nationId: rival("egito", "mali"),
                 difficulty: AiDifficulty::Normal,
                 mapSeed: 505,
                 mapKind: MapKind::Rivers,
@@ -133,7 +133,7 @@ impl CampaignState {
                 name: "Mesopotâmia".into(),
                 posNorm: (640, 560),
                 playerOwned: false,
-                nationId: rival("persia", "egito"),
+                nationId: rival("mongolia", "japao"),
                 difficulty: AiDifficulty::Normal,
                 mapSeed: 606,
                 mapKind: MapKind::Plains,
@@ -145,7 +145,7 @@ impl CampaignState {
                 name: "Pérsia".into(),
                 posNorm: (780, 320),
                 playerOwned: false,
-                nationId: rival("persia", "china"),
+                nationId: rival("persia", "india"),
                 difficulty: AiDifficulty::Hard,
                 mapSeed: 707,
                 mapKind: MapKind::Passes,
@@ -157,7 +157,7 @@ impl CampaignState {
                 name: "Oriente".into(),
                 posNorm: (860, 560),
                 playerOwned: false,
-                nationId: rival("china", "egito"),
+                nationId: rival("china", "khmer"),
                 difficulty: AiDifficulty::Hard,
                 mapSeed: 808,
                 mapKind: MapKind::Highlands,
@@ -253,5 +253,17 @@ mod tests {
         assert!(res.food >= 80);
         assert_eq!(inf, 2);
         assert!(camp.canInvade(3), "Anatolia agora acessivel via Grecia");
+    }
+
+    /// Cada província tem um defensor diferente, que existe nos dados e nunca é o próprio jogador.
+    #[test]
+    fn everyNationFacesDistinctRivals() {
+        let data = crate::data::GameData::loadDefault();
+        for nation in &data.nations {
+            let camp = CampaignState::new(nation.id.clone());
+            let owners: std::collections::BTreeSet<_> = camp.provinces.iter().map(|p| p.nationId.as_str()).collect();
+            assert_eq!(owners.len(), camp.provinces.len(), "{}: {owners:?}", nation.id);
+            assert!(owners.iter().all(|id| data.nation(id).is_some()), "{owners:?}");
+        }
     }
 }

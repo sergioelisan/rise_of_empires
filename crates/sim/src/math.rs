@@ -20,22 +20,6 @@ pub mod fxSerde {
     }
 }
 
-/// Serialização bit-a-bit determinística para `Vec<Fx>`.
-pub mod fxVecSerde {
-    use super::Fx;
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    pub fn serialize<S: Serializer>(vals: &[Fx], s: S) -> Result<S::Ok, S::Error> {
-        let bits: Vec<i64> = vals.iter().map(|v| v.to_bits()).collect();
-        bits.serialize(s)
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Fx>, D::Error> {
-        let bits = Vec::<i64>::deserialize(d)?;
-        Ok(bits.into_iter().map(Fx::from_bits).collect())
-    }
-}
-
 /// Converte centésimos inteiros (ex.: `280` -> `2.80`) para `Fx` sem passar por float.
 pub fn fxFromHundredths(value: i32) -> Fx {
     Fx::from_num(value) / Fx::from_num(100)

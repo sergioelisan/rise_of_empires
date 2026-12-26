@@ -5,9 +5,12 @@ import type * as THREE from "three";
 import { Builder } from "../architecture/builder";
 import type { Rgb } from "../lowpoly";
 import type { UnitClass } from "../types";
+import { WOOD } from "../architecture/kit";
+import { ballista } from "./emblems";
 import type { WeaponName } from "./gear";
-import { aircraft, ship, siege } from "./machines";
-import { chariot, horse } from "./mounts";
+import { emperor, general } from "./general";
+import { aircraft, ship, siege, supplyWagon, tradeCart } from "./machines";
+import { chariot, horse, warElephant } from "./mounts";
 import { ARMIES, type Army } from "./nations";
 import { soldier, type Kit } from "./soldier";
 
@@ -37,6 +40,18 @@ const ELITE_KITS: Record<string, Kit> = {
   hoplite: { weapon: "dory", shield: "aspis" },
   immortal: { weapon: "pomegranate", shield: "dipylon", back: "bow" },
   chu_ko_nu: { weapon: "repeater", back: "quiver" },
+  berserker: { weapon: "daneaxe" },
+  samurai: { weapon: "katana" },
+  holkan: { weapon: "atlatl", shield: "chimalli" },
+  janissary: { weapon: "bow", back: "quiver" },
+  longbowman: { weapon: "longbow", back: "quiver" },
+};
+
+/** Cavaleiros próprios de um povo, com o uniforme `elite` dele. */
+const LIGHT_RIDERS: Record<string, (tier: number) => Kit> = {
+  numidian: () => ({ weapon: "javelin", shield: "cowhide" }),
+  mangudai: (tier) => ({ weapon: tier === 3 ? "musket" : "bow", back: "quiver" }),
+  mandekalu: () => ({ weapon: "lance", shield: "round" }),
 };
 
 export function buildUnitMesh(look: UnitLook): THREE.BufferGeometry {
@@ -55,12 +70,21 @@ export function buildUnitMesh(look: UnitLook): THREE.BufferGeometry {
     case "Infantry":
     case "Archer": {
       const elite = ELITE_KITS[kind];
-      if (elite && army.elite) soldier(b, army.elite, player, elite);
+      // O janízaro troca o arco pelo mosquete quando a pólvora chega.
+      if (elite && army.elite) soldier(b, army.elite, player, kind === "janissary" && tier === 3 ? { weapon: "musket", back: "pack" } : elite);
       else if (unitClass === "Infantry") soldier(b, army.infantry[tier], player, infantryKit(army, tier));
       else soldier(b, army.archer[tier], player, { weapon: ARCHER_WEAPONS[tier], back: tier === 1 || tier === 2 ? "quiver" : "pack" });
       break;
     }
     case "Cavalry": {
+      if (kind === "general") {
+        general(b, army, look.nation, tier, player);
+        break;
+      }
+      if (kind === "emperor") {
+        emperor(b, army, look.nation, tier, player);
+        break;
+      }
       const rider = army.rider[tier];
       if (kind === "war_chariot") {
         chariot(b, army, tier, player, (x, z, driver) => b.at(x, 0.29, z, 0, () => {
@@ -69,11 +93,35 @@ export function buildUnitMesh(look: UnitLook): THREE.BufferGeometry {
         }, 0.82));
         break;
       }
+      if (kind === "war_elephant") {
+        warElephant(b, army, tier, player, (x, y, z, driver) => b.at(x, y, z, 0, () => soldier(b, rider, player,
+          driver ? { seated: true } : { weapon: tier === 3 ? "musket" : z > 0 ? "lance" : "bow", back: "quiver" }), 0.66));
+        break;
+      }
       horse(b, army, tier, player);
+      const light = LIGHT_RIDERS[kind];
+      if (light) {
+        b.at(-0.05, 0.4, 0, 0, () => soldier(b, army.elite ?? rider, player, { seated: true, ...light(tier) }), 0.94);
+        break;
+      }
       b.at(-0.05, 0.4, 0, 0, () => soldier(b, rider, player, { seated: true, weapon: tier === 3 ? "sabre" : "lance" }), 0.94);
       break;
     }
-    case "Siege": siege(b, army, tier, player); break;
+    case "Siege":
+      if (kind === "ballista_elephant") {
+        warElephant(b, army, tier, player, (x, y, z, driver) => {
+          if (driver) b.at(x, y, z, 0, () => soldier(b, army.rider[tier], player, { seated: true }), 0.62);
+          else if (z > 0) b.at(x + 0.06, y, 0, 0, () => ballista(b, WOOD));
+          else b.at(x - 0.2, y, 0, 0, () => soldier(b, army.infantry[tier], player, {}), 0.6);
+        });
+      } else siege(b, army, tier, player);
+      break;
+    case "Supply":
+      supplyWagon(b, army, tier, player, (x, y) => b.at(x, y, 0, 0, () => soldier(b, army.citizen[tier], player, { seated: true }), 0.8));
+      break;
+    case "Trade":
+      tradeCart(b, army, tier, player, (x, y) => b.at(x, y, 0, 0, () => soldier(b, army.citizen[tier], player, { seated: true }), 0.8));
+      break;
     case "Naval": ship(b, army, kind === "warship", tier, player); break;
     case "Air": aircraft(b, army, tier, player); break;
   }

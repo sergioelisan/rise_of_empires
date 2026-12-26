@@ -1,6 +1,7 @@
 // O que muda entre o app Electron e o navegador: arquivos de save, rede TCP e variáveis ROE_*.
 
-export type SaveName = "quicksave" | "campaign";
+/** `autosave` só existe no navegador de celulares e tablets, que fecham o jogo sem avisar. */
+export type SaveName = "quicksave" | "campaign" | "autosave";
 export type NetEvent =
   | { type: "listening"; address: string }
   | { type: "connected" }
@@ -38,6 +39,9 @@ export const saves = {
   async write(name: SaveName, text: string): Promise<void> {
     if (desktop) await desktop.writeSave(name, text);
     else localStorage.setItem(`roe-${name}`, text);
+  },
+  forget(name: "autosave"): void {
+    localStorage.removeItem(`roe-${name}`);
   },
 };
 

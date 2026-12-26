@@ -1,18 +1,26 @@
 # Rise of Empires
 
-RTS histórico original com simulação em **Rust (WebAssembly)** e apresentação em **Three.js**, inspirado nos clássicos do gênero (fronteiras nacionais, cidades como âncora da economia, eras históricas, atrito em território inimigo e maravilhas). Toda a arte (texturas procedurais, modelos low-poly, ícones em gravura SVG e efeitos sonoros WAV) é gerada em código, exceto as fontes tipográficas (Old Standard, Playfair Display SC e UnifrakturCook, licença OFL), e a simulação é 100% determinística em ponto fixo (`I32F32`).
+RTS histórico original com simulação em **Rust (WebAssembly)** e apresentação em **Three.js**, inspirado nos clássicos do gênero (fronteiras nacionais, cidades como âncora da economia, eras históricas, atrito em território inimigo e maravilhas). Toda a arte (texturas procedurais, modelos low-poly, ícones em gravura SVG e efeitos sonoros da interface) é gerada em código, exceto as músicas, os sons das construções e das tropas e as fontes tipográficas (Alegreya Sans, Playfair Display SC e UnifrakturCook, licença OFL), e a simulação é 100% determinística em ponto fixo (`I32F32`).
 
 ## Funcionalidades implementadas
 
-- **Mapas grandes e sempre jogáveis:** seis tipos (`Grandes Planícies`, `Vale dos Rios`, `Passos da Cordilheira`, `Costa do Canal`, `Mar Interior`, `Terras Altas`) em 96, 128 ou 160 tiles de lado, com prévia no menu. Todo tile passável é alcançável a pé, as capitais se ligam por passagens largas, há espaço para várias cidades de cada lado, e nenhuma construção pode fechar uma passagem.
-- **Terreno procedural determinístico:** relevo, lagos com margem/espuma, praias, planícies, florestas low-poly, colinas e montanhas com iluminação direcional e sombras.
-- **Unidades, *flow fields* e formações:** seleção por clique e caixa de arrasto, pathfinding por *flow fields* com cache, formações (`Caixa`, `Linha`, `Cunha`), modelos low-poly por classe e animações procedurais de marcha/trabalho/combate.
-- **Economia e dados em RON (`data/`):** Alimento, Madeira, Ferro, Riqueza e Conhecimento; fazendeiros trabalham dentro das fazendas (1 trabalhador, 5 fazendas/cidade), lenhadores espaçados cortam na floresta e entregam toras na madeireira (1 a 5 vagas conforme a mata próxima), **Moinho**, **Serraria** e **Fundição** (1 por cidade) que dão +20% às fazendas, madeireiras e minas da cidade, ampliam o limite de coleta do recurso e pesquisam uma técnica por era para o império todo, minas e madeireiras em qualquer lugar fora do território inimigo (−15% de rendimento fora do alcance das cidades, −33% fora do império), cada império começa com Centro Urbano, Fazenda e Biblioteca, mercadores trabalham dentro do pátio do mercado (1/cidade), mineradores quebram cada um a sua pedra ao redor da mina, Templo (1/cidade) e Universidade (1/cidade na Era Clássica, com sala de aula aberta onde um cidadão leciona e os outros estudam), com limite global de coleta por cidade (*Commerce Cap*) e reparo/reforma de construções.
-- **Território e combate:** cidades que projetam fronteiras nacionais 25% além do próprio alcance, mais largas na capital e ampliadas a cada pesquisa militar; novos Centros Urbanos só dentro das próprias fronteiras; nomes históricos para as cidades (`data/cities.ron`: a capital é fixa por civilização, as demais são sorteadas sem repetir) escritos sob cada Centro Urbano, que ao ser selecionado colore no terreno o alcance da cidade; atrito em solo inimigo, triângulo de *counters* (`Infantaria` > `Cavalaria` > `Arqueiros` > `Infantaria`; `Cerco` 250% contra prédios), captura de cidades ao zerar o HP (as construções conquistadas mantêm a arquitetura do povo de origem, nas cores do novo dono) e névoa de guerra.
-- **Progressão e conteúdo:** 4 eras (`Antiguidade`, `Era Clássica`, `Idade Média`, `Era da Pólvora`) com troca visual automática de unidades e construções, **Biblioteca** onde se pesquisa, com tempo e fila, 12 tecnologias em 4 categorias (militares, civis, econômicas e científicas) e o avanço de era, 5 civilizações históricas (`Roma`, `Egito`, `Grécia`, `Pérsia`, `China`) com bônus e unidades únicas, e 5 Maravilhas globais.
-- **Arquitetura por civilização:** cada povo tem construções próprias, que evoluem a cada era: Roma (panteão, templo sobre pódio, castro), Grécia (ágora, Partenon, palestra), Egito (pilonos, obeliscos, Casa da Vida), Pérsia/Mesopotâmia (Porta de Ishtar, zigurate, apadana) e China (salão de beiral duplo, Templo do Céu, pagode).
-- **Exércitos por civilização:** soldados, cavaleiros, cidadãos, máquinas de cerco, navios e aeronaves têm trajes, armas e símbolos de cada povo, que mudam por era: do legionário de lorica segmentada ao hoplita de aspis, do mameluco ao catafractário persa e ao junco chinês com proa de dragão.
-- **IA e acabamento:** oponente IA determinístico (`Passiva`, `Fácil`, `Normal`, `Difícil`), menu principal e pausa, minimapa interativo, HUD em tema vitoriano (mogno, latão e papel impresso) com ícones e dicas, som procedural e save/load determinístico bit-a-bit em RON.
+- **Mapas grandes e sempre jogáveis:** seis tipos (`Grandes Planícies`, `Vale dos Rios`, `Passos da Cordilheira`, `Costa do Canal`, `Mar Interior`, `Terras Altas`) em quatro tamanhos, com prévia no menu: pequeno (128×128), médio (256×256), grande (512×512) e imenso (1024×1024). Nos maiores, rios, serras e travessias crescem com o mapa, e cada região tem a sua montanha de ferro. Todo tile passável é alcançável a pé, as capitais se ligam por passagens largas, há espaço para várias cidades de cada lado, nenhuma construção pode fechar uma passagem, e cada capital tem uma montanha por perto para minerar ferro.
+- **Terreno procedural determinístico:** relevo, lagos com margem/espuma, praias, planícies, florestas low-poly, colinas e montanhas facetadas com picos, encostas de rocha e neve no alto, com iluminação direcional e sombras.
+- **Unidades, *flow fields* e formações:** seleção por clique e caixa de arrasto, pathfinding por *flow fields* com cache, marcha solta ou, com um General na seleção, em formação (`Quadrado`, `Linha`, `Cunha`), sempre na velocidade da unidade mais lenta do grupo (mandadas atacar, cada uma avança na própria velocidade ao chegar perto do alvo), modelos low-poly por classe e animações procedurais de marcha/trabalho/combate.
+- **Economia e dados em RON (`data/`):** Alimento, Madeira, Ferro, Riqueza e Conhecimento; fazendeiros trabalham dentro das fazendas (1 trabalhador cada), lenhadores espaçados cortam na floresta e entregam toras na madeireira (1 a 5 vagas conforme a mata próxima), **Moinho**, **Serraria** e **Fundição** (1 por cidade) que dão +20% às fazendas, madeireiras e minas da cidade, ampliam o limite de coleta do recurso e pesquisam uma técnica por era para o império todo, minas de ferro só ao pé das montanhas e madeireiras só na borda das florestas (até 2 tiles), minas e madeireiras em qualquer lugar fora do território inimigo (−15% de rendimento fora do alcance das cidades, −33% fora do império), cada império começa com Centro Urbano, Fazenda e Biblioteca, mercadores trabalham dentro do pátio do mercado (1/cidade), **Carruagens de Comércio** criadas nele vão e voltam entre os mercados do império, uma por destino em cada mercado, e rendem Riqueza (8/min mais 1/min a cada 3 tiles de distância, até 24/min) depois da primeira viagem completa e só enquanto estiverem vivas e na rota; os mercadores rendem 50%, 75% com 2 carruagens em operação e 100% com 3, e o Fórum conta como mercado, mineradores quebram a rocha espalhados ao redor da montanha e levam o minério à mina, Templo (1/cidade, +3 tiles no alcance da cidade, empurra a fronteira quando fica na borda, cura aliados próximos e pesquisa 4 níveis de **fé**, um por era, que somam +30% de vida às unidades e +100% de atrito aos invasores) e Universidade (1/cidade na Era Clássica, com sala de aula aberta onde um cidadão leciona e os outros estudam), com limite de coleta por recurso (*Commerce Cap*: cresce com cidades, pesquisas e construções, e só a vantagem da civilização num recurso produz além dele, na mesma porcentagem) e reparo/reforma de construções.
+- **Tamanho das cidades:** o Centro Urbano cresce com os tipos diferentes de construção pronta na cidade, sem contar ele mesmo. **Pequeno** (até 4 tipos): 900 de vida, 3 fazendas, 1 madeireira e 1 mina. **Médio** (5 a 7): 1350 de vida, 5 fazendas, 2 madeireiras e 2 minas. **Grande** (8 ou mais): 1800 de vida, 6 fazendas, 3 madeireiras e 3 minas. O modelo muda com o tamanho em cada povo e era, sempre no mesmo terreno de 3x3. Cada construção conta para a cidade mais próxima do império, mesmo as minas e madeireiras fora do alcance dela. Se a cidade encolhe, nada se perde: ela só não aceita outras até voltar a ficar abaixo do limite. Os valores estão em `citySizes`, em `data/buildings.ron`.
+- **Território e combate:** cidades que projetam fronteiras nacionais 25% além do próprio alcance, mais largas na capital e ampliadas a cada pesquisa militar; novos Centros Urbanos só dentro das próprias fronteiras; nomes históricos para as cidades (`data/cities.ron`: a capital é fixa por civilização, as demais são sorteadas sem repetir) escritos sob cada Centro Urbano, que ao ser selecionado colore no terreno o alcance da cidade; atrito em solo inimigo (tropas de terra perdem vida, salvo a até 8 tiles de uma **Carruagem de Suprimentos** do próprio império, treinada na Oficina de Cerco na Era Clássica; um **General** por perto só o diminui), triângulo de *counters* (`Infantaria` > `Cavalaria` > `Arqueiros` > `Infantaria`; `Cerco` 250% contra prédios), unidades militares sem ordens que atacam sozinhas inimigos a até 7 tiles (ou ao próprio alcance, se maior), primeiro as unidades e, sem nenhuma por perto, as construções, a começar pelas que atiram; cidades que qualquer ataque derruba a 0 de HP, mas que só infantaria, arqueiros e cavalaria (com General e Imperador) conquistam (as construções conquistadas mantêm a arquitetura do povo de origem, nas cores do novo dono) e névoa de guerra.
+- **Castelo e General:** o Castelo (1/cidade, Era Clássica) é uma fortaleza com arquitetura de cada povo, que dispara nos inimigos, reforça a fronteira e treina um General: Centurião (Roma), Estratego (Grécia), Imi-er Mesha (Egito), Spahbed (Pérsia), Jiangjun (China), Jarl (Vikings), Rab Mahanet (Cartago), Senapati (Índia), Shogun (Japão), Noyan (Mongólia), Nacom (Maias), Farin (Mali), Paxá (Otomanos), Marechal (Inglaterra) ou Oknha (Khmer). As tropas selecionadas junto com ele formam o grupo dele (até 15) e, a até 10 tiles, ganham +10% de vida, −20% de atrito e +5% de marcha, além de toda a seleção com ele marchar em formação. Três pesquisas do Castelo, uma por era, levam isso a 30 tropas, +25%, −50% e +20%. A vida soma com a da fé, e o atrito nunca cai mais que 85% sem a carruagem.
+- **Palácio Imperial e Imperador:** o Palácio (um por império, Era Clássica) faz da cidade onde fica a capital, com o alcance de capital, e coroa sozinho, sem custo, o Imperador: Imperador (Roma), Basileu (Grécia), Faraó (Egito), Xainxá (Pérsia), Huangdi (China), Konungr (Vikings), Sufete (Cartago), Samrat (Índia), Tenno (Japão), Grande Cã (Mongólia), Ajau (Maias), Mansa (Mali), Sultão (Otomanos), Monarca (Inglaterra) ou Devaraja (Khmer). Ele é um General maior: 480 de vida base contra 220, até 25 tropas a 12 tiles, +20% de vida, +2 de armadura, −35% de atrito e +10% de marcha, somados às pesquisas do Castelo. Cada um é um líder histórico de `data/leaders.ron`, sem repetir na partida; quando morre, outro assume em 30 segundos, enquanto o Palácio estiver ativo. Se a cidade for conquistada, o Palácio fica desativado e a capital volta à cidade inicial, que não encolhe quando a capital muda. Perder a capital não encerra a partida: só perder a última cidade.
+- **Construções principais:** cinco construções de base 4x4 que só existem uma vez em cada império, com grupo próprio no painel dos cidadãos. Além do Palácio, o **Fórum** (Era Clássica; Ágora na Grécia, Grande Empório no Egito, Grande Bazar na Pérsia, Mercado Imperial na China; os outros povos têm cada um o seu nome, em `data/nations.ron`) emprega 6 mercadores, dá +15% de coleta de todos os recursos e +40/min no limite de todos, com mais +110/min no de Riqueza; a **Grande Biblioteca** (Era Clássica) faz qualquer pesquisa, em grupos (Era, Império, Produção, Fé e comando, Tropas), e conduz o avanço de eras, com fila própria, ao lado das Bibliotecas comuns; o **Templo Supremo** (Idade Média) dá ao império +10% de vida e de ataque, +50% de atrito aos invasores e +2 tiles em todas as cidades, e à cidade dele 5 tiles a mais e 40% menos dano nas construções, cura o dobro do Templo a até 12 tiles e pesquisa a fé; a **Academia** (Idade Média) emprega 7 estudiosos, com +25% de Conhecimento e +180/min no limite dele. Conquistada a cidade, a construção muda de mãos desativada; o novo dono a reativa por metade do custo, se não tiver outra igual ativa. O encontro automático de Mercados e Universidades também preenche o Fórum e a Academia.
+- **Melhorias de tropas:** Quartel, Estábulo, Oficina de Cerco, Estaleiro e Aeródromo treinam e, ao mesmo tempo, pesquisam armas e proteções para as próprias tropas, uma por era para cada classe (21 no total). Só mexem em ataque e armadura; vida, atrito e marcha ficam com a fé e o comando. Com todas: infantaria +25% de ataque e +2 de armadura, arqueiros +35% e +1, cavalaria e General +20% e +3, cerco +25% e +2, navios +25% e +3, aeronaves +15% e +1. Não contam para avançar de era.
+- **Progressão e conteúdo:** 4 eras (`Antiguidade`, `Era Clássica`, `Idade Média`, `Era da Pólvora`) com troca visual automática de unidades e construções, **Biblioteca** onde se pesquisa, com tempo e fila, 12 tecnologias em 4 categorias (militares, civis, econômicas e científicas) e o avanço de era, 15 civilizações históricas (`Roma`, `Egito`, `Grécia`, `Pérsia`, `China`, `Vikings`, `Cartago`, `Índia`, `Japão`, `Mongólia`, `Maias`, `Mali`, `Otomanos`, `Inglaterra`, `Khmer`) com bônus e unidades únicas (em Nova Partida e ao hospedar em rede, `Aleatória` sorteia a sua, a do rival ou as duas a cada partida), e 5 Maravilhas globais.
+- **Arquitetura por civilização:** cada povo tem construções próprias, que evoluem a cada era: Roma (panteão, templo sobre pódio, castro), Grécia (ágora, Partenon, palestra), Egito (pilonos, obeliscos, Casa da Vida), Pérsia/Mesopotâmia (Porta de Ishtar, zigurate, apadana) China (salão de beiral duplo, Templo do Céu, pagode), Vikings (salão de hidromel, igreja de aduelas), Cartago (cótão, templo de Eshmun), Índia (estupa, shikhara, palácio de mármore), Japão (castelo tenshu, pagode, torii), Mongólia (iurtas e salões de Caracórum), Maias (pirâmides com cresta, observatório), Mali (mesquita de barro de Djenné), Otomanos (cúpulas e minaretes), Inglaterra (enxaimel, gótico, torre de menagem) e Khmer (Angkor, torres de rostos do Bayon).
+- **Ruas:** cada construção pronta dentro do alcance de uma cidade se liga por uma rua ao Centro Urbano dela, de terra batida na Antiguidade e de pedra a partir da Era Clássica. O traçado contorna construções, água, mata e montanhas, aproveita as ruas que já existem e se refaz quando algo é erguido ou destruído. É só visual: não muda a velocidade nem o caminho das unidades.
+- **Exércitos por civilização:** soldados, cavaleiros, cidadãos, máquinas de cerco, navios e aeronaves têm trajes, armas e símbolos de cada povo, que mudam por era: do legionário de lorica segmentada ao hoplita de aspis, do mameluco ao catafractário persa e ao junco chinês com proa de dragão, ao samurai, ao janízaro e aos elefantes de guerra da Índia e do Khmer.
+- **IA e acabamento:** oponente IA determinístico (`Passiva`, `Fácil`, `Normal`, `Difícil`), abertura e menu principal com uma batalha do próprio jogo ao fundo, pausa, minimapa interativo, HUD em tema vitoriano (mogno, latão e papel impresso) com ícones e dicas, relatório de produção ao apontar cada recurso (vagas ocupadas e bônus de Moinho, Serraria ou Fundição em cada cidade, bônus das construções principais e de onde vem o limite, que também aparece ao lado da produção de cada recurso), um som característico ao clicar em cada construção, sons próprios de cada tipo de tropa ao selecionar, dar ordens e combater, e save/load determinístico bit-a-bit em RON.
+- **Música:** uma faixa para o menu e outras que acompanham a partida: calmas na paz, épicas em batalha, militares quando o jogador leva vantagem e tristes quando está em desvantagem ou perdendo tropas. A vantagem compara vida e ataque das tropas e defesas na batalha, mais as baixas dos últimos 30 segundos, e só conta inimigos à vista: a música não entrega o que a névoa esconde. As trocas são graduais, e durante a batalha há pelo menos 15 segundos entre uma e outra. `N` liga e desliga a música; `M` silencia tudo.
+- **Volumes:** Opções, no menu principal e no menu de pausa, tem um controle para a música (padrão 100%), um para os sons das construções (50%) e um para os das unidades (50%). Em 100%, cada som toca no volume em que foi preparado; em 50%, com metade da amplitude (−6 dB). Cliques e avisos seguem o controle das construções. As escolhas ficam guardadas.
 - **Unidades navais e aéreas:** `Estaleiro` costeiro que treina `Galera` e `Galeão` com navegação determinística em água; `Aeródromo` (Idade Média+) que treina `Dirigível` / `Biplano` (Era da Pólvora) com voo livre sobre qualquer terreno, sombra projetada no chão e *counters* próprios.
 - **Multiplayer Lockstep (TCP 1v1):** hospede (`HOSPEDAR LAN :7878`) ou conecte (`CONECTAR` / `ROE_JOIN=IP:7878`) com troca de `Command`s por turno e validação contínua de `checksum()`.
 - **Campanha de Conquista:** mapa estratégico por turnos com 8 províncias interligadas (`Itália` até `Oriente`) que lançam batalhas em tempo real com bônus acumulados de recursos e tropas extras, salvando o progresso em RON.
@@ -24,6 +32,7 @@ Requisitos: Rust (edition 2024) com o alvo WebAssembly (`rustup target add wasm3
 ```bash
 ./run.sh            # modo dev, com hot reload
 ./run.sh release    # build de produção
+./run.sh phone      # versão para celular, na rede local
 ```
 
 O script instala as dependências do npm quando preciso. Os comandos por trás dele, e os demais:
@@ -53,7 +62,7 @@ As variáveis de ambiente valem no Electron. No navegador, passe as mesmas chave
 # Entrar direto em uma partida
 ROE_QUICKSTART=1 ROE_NATION=roma ROE_ENEMY=grecia ROE_AI=normal ROE_SEED=42 npm run app
 
-# Escolher o mapa: plains, rivers, passes, coast, inlandsea, highlands; medium, large, huge
+# Escolher o mapa: plains, rivers, passes, coast, inlandsea, highlands; small, medium, large, huge
 ROE_QUICKSTART=1 ROE_MAP=rivers ROE_SIZE=huge npm run app
 
 # Entrar direto na campanha
@@ -71,6 +80,41 @@ cd web && npm test                 # checksums do WebAssembly iguais aos nativos
 cd web && npm run typecheck
 ```
 
+## Celular e tablet
+
+A mesma versão web roda no navegador do celular, deitado ou em pé, com controles por toque, e se instala pela web: não passa pela App Store.
+
+```bash
+./run.sh phone                  # compila e serve na rede local; abra no celular o endereço "Network"
+cd web && npm run build:phone   # só compila, em web/dist-phone
+cd web && npm run publish:phone # compila e publica em https://sergioelisan.github.io/rise_of_empires/
+```
+
+`web/dist-phone` é um site estático, que funciona em qualquer hospedagem com HTTPS, na raiz ou numa subpasta. Precisa do `ffmpeg`: os navegadores da Apple não tocam bem Opus em Ogg nem WebM, então cada som e vídeo ganha uma cópia em AAC ou H.264 (`phone.js`).
+
+- **iPhone e iPad:** no Safari, Compartilhar, Adicionar à Tela de Início. O menu do jogo tem o passo a passo.
+- **Android:** o menu do jogo mostra "Instalar no aparelho" quando o navegador permite.
+- **Sem internet:** em HTTPS, o jogo fica guardado no aparelho ao ser aberto; músicas, depois de tocadas. Uma versão nova entra na segunda vez que o jogo é aberto. Pelo endereço da rede local, que é HTTP, não há uso offline.
+- **Partida interrompida:** o celular pode fechar o jogo quando ele sai da tela. A partida é guardada nessa hora e volta por "Continuar partida", no menu.
+- Jogar em rede continua só no aplicativo desktop.
+
+| Toque | Ação |
+|-------|------|
+| Tocar numa unidade ou construção sua | Selecionar |
+| Com unidades selecionadas, tocar no mapa, num inimigo ou recurso | Mover, atacar, coletar, construir ou reformar |
+| Tocar duas vezes numa unidade | Selecionar todas as do mesmo tipo à vista |
+| Arrastar com um dedo / dois dedos | Mover o mapa / aproximar e afastar |
+| Segurar e arrastar, ou `Área` e arrastar | Caixa de seleção |
+| Segurar e soltar no mapa | O mesmo que o clique direito: com uma construção que treina, define o ponto de encontro |
+| Escolher uma construção | A marca aparece no mapa: arraste-a ou toque no lugar, e confirme em `Construir` |
+| `Fila` / `×5` | O mesmo que `Shift`: enfileirar ordens / treinar cinco de uma vez |
+| `Grupo` | Formar um agrupamento com a seleção; de novo, desfazer |
+| `Exército` | Selecionar as unidades militares à vista |
+| `Eliminar` / `Demolir` | O mesmo que `Delete`; eliminar pede um segundo toque |
+| Segurar num botão, ou tocar num desligado | Mostrar a dica |
+| Tocar num recurso, no alto | Relatório de produção |
+| `Mover` e tocar no minimapa | Mandar as unidades para lá |
+
 ## Controles principais
 
 | Comando | Ação |
@@ -79,20 +123,30 @@ cd web && npm run typecheck
 | Roda do mouse | Zoom |
 | Clique esquerdo / arrastar | Selecionar unidade, grupo (caixa) ou construção |
 | Clique duplo em uma unidade | Selecionar todas as do mesmo tipo visíveis na tela (`Shift` soma à seleção) |
-| `Ctrl` + `0` a `9` / `0` a `9` | Formar um agrupamento com a seleção / selecionar o agrupamento (os formados aparecem como ícones sob a barra superior) |
+| Ícones no cartão de seleção | Um por tipo de unidade selecionada, com a quantidade: clicar deixa só aquele tipo na seleção; `Shift` + clique o retira |
+| `Ctrl` + `0` a `9` / `0` a `9` | Formar um agrupamento com a seleção / selecionar o agrupamento (os formados aparecem como ícones acima do rodapé, à direita) |
 | Ícone acima do painel inferior | Mostra quantos cidadãos estão ociosos; clicar vai ao próximo |
 | `.` / `,` | Selecionar o próximo cidadão ocioso / a próxima unidade militar ociosa |
 | `,` duas vezes | Selecionar todas as unidades militares visíveis na tela |
 | Clique direito | Ordem contextual (mover, atacar, coletar, construir/reformar) |
 | Clique direito com uma construção que treina selecionada | Definir o ponto de encontro das novas unidades (na própria construção, remove) |
+| Fazendas, Madeireiras, Minas de Ferro, Mercados ou Universidades no painel do Centro Urbano | Encontro automático: cada cidadão criado ocupa a vaga livre mais próxima (clicar de novo desliga; sem vagas, ele espera ocioso) |
 | Selecionar uma construção que treina | Mostra a fila de unidades, com ícones e o progresso da atual; clicar em um ícone cancela a unidade e devolve o custo |
+| Clique em uma pesquisa ou era que está na fila ou em andamento | Cancela e devolve todo o custo, no botão dela ou no ícone da fila, em qualquer construção que pesquisa; as da mesma fila que dependem dela saem junto |
 | `Shift` + clique em uma unidade para treinar | Enfileirar 5 de uma vez (a fila aceita até 10) |
 | Clique no minimapa | Mover câmera (esquerdo) / enviar tropas ou definir o ponto de encontro (direito) |
-| `T` / `W` | Ir à Biblioteca (pesquisas e eras) / abrir Maravilhas |
-| `Delete` | Demolir a construção selecionada (leva um tempo; clicar no ícone da demolição na fila cancela) |
-| `Shift` + ordem, com cidadãos selecionados | Enfileirar tarefas (construir, coletar, reformar, mover, atacar), feitas na ordem dos cliques |
-| `G` | Alternar formação (`Caixa` / `Linha` / `Cunha`) |
-| `F` / `M` | Alternar Névoa de Guerra / Som |
+| `T` / `W` | Ir à Biblioteca ou à Grande Biblioteca (pesquisas e eras) / abrir Maravilhas |
+| `TAB` | Ir à próxima construção com uma pesquisa ou era que já pode ser iniciada |
+| Ícones no canto esquerdo, sob a barra superior | Um por cidade do império, com estrela na capital: passar o mouse mostra o nome; clicar centraliza o mapa no Centro Urbano |
+| Fila no canto direito, sob a barra superior | Mostra as pesquisas em andamento e na fila de todas as construções; cada uma some ao ser concluída |
+| `Delete`, com unidades selecionadas | Eliminar as próprias unidades, sem devolver o custo. Uma unidade comum morre na hora; um grupo, um General ou o Imperador pede um segundo `Delete` em até 3,5 segundos |
+| `Delete`, com uma construção selecionada | Demolir a construção (leva um tempo; clicar no ícone da demolição na fila cancela) |
+| `Shift` + ordem, com unidades selecionadas | Enfileirar ordens (mover e atacar; com cidadãos, também construir, coletar e reformar), feitas na ordem dos cliques. Os pontos do caminho ficam marcados no chão enquanto a unidade estiver selecionada |
+| `X` | Explorar: as unidades militares selecionadas vão sozinhas aos pontos do mapa ainda não explorados e deixam o território inimigo por último (de novo, ou qualquer outra ordem, encerra) |
+| `C` | Selecionar o General com todo o grupo dele (o grupo é o das últimas tropas selecionadas com ele, marcadas em dourado) |
+| `G` | Com um General na seleção, alternar a formação e rearranjar o grupo: `Quadrado` (infantaria por fora, o resto protegido no meio), `Linha` (infantaria à frente, atiradores atrás, cavalaria nos flancos) ou `Cunha` (cavalaria na ponta). Sem ele, as tropas andam soltas |
+| `F` / `Q` / `M` | Alternar Névoa de Guerra / Grade do mapa (começa oculta) / Som. Grade e som ficam guardados e também estão em Opções, no menu principal e no de pausa |
+| `N` | Ligar / desligar só a música (a escolha fica guardada) |
 | `H` / `E` | Focar Capital aliada / Capital inimiga |
 | `F5` / `F9` / `F10` | Salvar rápido / Carregar rápido / Menu de pausa |
 
@@ -100,10 +154,10 @@ cd web && npm run typecheck
 
 - `crates/sim` (`roeSim`) — núcleo 100% determinístico (sem `f32`/`f64`, sem iteração de `HashMap`), guiado exclusivamente por `Command`s com `checksum()` para validação de determinismo e save/load bit-a-bit.
 - `crates/wasm` (`roeWasm`) — ponte WebAssembly: recebe `Command`s e pedidos em JSON, devolve o estado para desenhar e conduz o lockstep sem saber de rede.
-- `web/src` — cliente TypeScript. `game.ts` guarda o estado e fala com a simulação; `terrain`, `units` e `buildings` desenham; `architecture/` modela as construções (um arquivo por civilização, `common.ts` com as construções de trabalho e `wonders.ts` com as maravilhas); `army/` modela as unidades (`nations.ts` define os trajes por civilização e era; `gear.ts`, os elmos, escudos e armas; `mounts.ts` e `machines.ts`, montarias, cerco, navios e aeronaves); `input`, `hud`, `menu` e `minimap` são a interface.
+- `web/src` — cliente TypeScript. `game.ts` guarda o estado e fala com a simulação; `terrain`, `mountains`, `units` e `buildings` desenham; `architecture/` modela as construções (um arquivo por civilização, `parts.ts` e `fortress.ts` com o que várias delas dividem, `common.ts` com as construções de trabalho, `centers.ts` com os três tamanhos do Centro Urbano, `principals.ts` com as principais e `wonders.ts` com as maravilhas); `army/` modela as unidades (`nations.ts` define os trajes por civilização e era; `gear.ts`, os elmos, escudos e armas; `emblems.ts`, os emblemas e as proas; `mounts.ts` e `machines.ts`, montarias, cerco, navios e aeronaves); `mood.ts` mede o clima da partida e `music.ts` toca a música dele; `intro`, `input`, `hud`, `menu` e `minimap` são a interface; `touch.ts` (gestos e botões), `touchbar.ts`, `touch.css` e `install.ts` só agem em telas de toque. O fundo do menu é `menu-battle.webm`, um trecho de batalha gravado no jogo e já desfocado no arquivo.
 - `web/electron` — janela, saves em disco e conexão TCP do multiplayer.
 - `data/` — definições de unidades, construções, tecnologias, eras, civilizações e maravilhas em RON.
 
 ## Licença
 
-Distribuído sob a licença **MIT**. Veja [LICENSE](LICENSE).
+Distribuído sob a licença **MIT**. Veja [LICENSE](LICENSE). As músicas e os sons das construções e das tropas têm licenças próprias, em [CREDITS.md](CREDITS.md).

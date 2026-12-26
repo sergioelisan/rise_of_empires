@@ -1,0 +1,176 @@
+/* Celulares e tablets. Tudo aqui depende do dedo ser o ponteiro principal: no computador nada muda. */
+
+.hold-ring {
+  position: absolute; left: -34px; top: -34px; width: 68px; height: 68px; pointer-events: none;
+  border: 3px solid var(--brass-light); border-radius: 50%; box-shadow: 0 0 0 1px var(--mahogany-dark), inset 0 0 0 1px var(--mahogany-dark);
+}
+
+.touchbar {
+  position: absolute; right: calc(10px + var(--right)); bottom: calc(var(--footer) + 8px); z-index: 2;
+  display: flex; gap: 6px; pointer-events: none;
+}
+.tool {
+  pointer-events: auto; flex-direction: column; justify-content: center; gap: 1px;
+  width: 54px; height: 50px; padding: 3px 2px; font-size: 11px; line-height: 1; text-align: center;
+}
+.tool img { width: 26px; height: 26px; }
+
+@media (pointer: coarse) {
+  :root {
+    /* O entalhe e a barra de gestos do aparelho */
+    --left: env(safe-area-inset-left, 0px);
+    --right: env(safe-area-inset-right, 0px);
+    --top: env(safe-area-inset-top, 0px);
+    --bottom: env(safe-area-inset-bottom, 0px);
+    -webkit-text-size-adjust: 100%;
+  }
+  html, body { height: 100%; overscroll-behavior: none; }
+  body, button, img { -webkit-user-select: none; -webkit-touch-callout: none; }
+  * { -webkit-tap-highlight-color: transparent; }
+  .ui { touch-action: manipulation; }
+  .hud-top, .atlas, .touchbar, .cities, .groups, .idle { touch-action: none; }
+  kbd { display: none; }
+
+  .hud-top { padding: calc(5px + var(--top)) calc(10px + var(--right)) 8px calc(10px + var(--left)); }
+  .hud-bottom { height: calc(var(--footer) + var(--bottom)); padding-right: calc(8px + var(--right)); padding-bottom: calc(6px + var(--bottom)); }
+  /* Sem seleção, o rodapé sai e o mapa ocupa a tela. */
+  .hud-bottom.empty { display: none; }
+  .hud-bottom.empty ~ :is(.touchbar, .idle, .groups) { --footer: 0px; }
+  .atlas { left: calc(8px + var(--left)); bottom: calc(6px + var(--bottom)); }
+  .touchbar { bottom: calc(var(--footer) + var(--bottom) + 8px); }
+  .groups { right: calc(14px + var(--right)); bottom: calc(var(--footer) + var(--bottom) + 72px); }
+  .tip, .groups:not(:empty) ~ .tip { bottom: calc(var(--footer) + var(--bottom) + 8px); right: calc(10px + var(--right)); z-index: 4; }
+  .selection, .actions, .drawer, .menu { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  .card { margin: calc(12px + var(--top)) calc(12px + var(--right)) calc(12px + var(--bottom)) calc(12px + var(--left)); }
+  .card { width: min(470px, 100% - 24px - var(--left) - var(--right)); }
+  .playbill { width: min(960px, 100% - 24px - var(--left) - var(--right)); }
+  .card ol { margin: 0; padding-left: 1.3em; display: grid; gap: 7px; font-size: 16px; }
+  .card button, .stepper button { min-height: 44px; }
+  .stepper { grid-template-columns: 1fr 44px minmax(120px, 150px) 44px; }
+  .stepper select { height: 44px; }
+  .volume input { height: 40px; }
+  .volume input::-webkit-slider-thumb { width: 28px; height: 28px; margin-top: -11px; }
+  .title { padding: calc(4vh + var(--top)) calc(20px + var(--right)) calc(14px + var(--bottom)) calc(20px + var(--left)); }
+  .title nav button { min-height: 46px; }
+  /* O mapa da campanha não encolhe: rola nos dois sentidos. */
+  .campaign { min-width: 940px; padding: calc(14px + var(--top)) calc(14px + var(--right)) calc(14px + var(--bottom)) calc(14px + var(--left)); }
+  .menu:has(.campaign) { place-items: start; }
+  .fatal { user-select: text; -webkit-user-select: text; }
+}
+
+/* --- Celulares, deitados ou em pé --- */
+
+@media (pointer: coarse) and (max-height: 540px), (pointer: coarse) and (max-width: 700px) {
+  :root { --atlas: 190px; --footer: 120px; }
+
+  .hud-top { min-height: 0; padding-top: calc(3px + var(--top)); padding-bottom: 6px; gap: 4px 8px; }
+  .empire > div { display: none; }
+  .crest { width: 28px; height: 31px; font-size: 16px; }
+  .ledger { gap: 4px; }
+  .plaque { min-width: 0; padding: 1px 5px 1px 2px; gap: 3px; display: grid; grid-template-columns: 22px auto; line-height: 1.05; }
+  .plaque img { width: 22px; height: 22px; grid-row: span 2; }
+  .plaque b { font-size: 14px; }
+  .plaque small { margin: 0; font-size: 10.5px; }
+  .hud-top .buttons { flex-wrap: nowrap; gap: 4px; }
+  .hud-top button { min-height: 34px; padding: 2px 7px; font-size: 13px; }
+  /* Salvar está no menu de pausa. */
+  .hud-top .buttons button:nth-child(3) { display: none; }
+
+  .atlas .buttons, .rival { display: none; }
+  .hud-bottom { padding-top: 5px; padding-left: calc(var(--atlas) + 16px + var(--left)); gap: 6px; }
+  .selection { flex: 0 0 158px; border-width: 7px; border-image-width: 7px; }
+  .selection h2 { font-size: 13.5px; }
+  .selection p { font-size: 11.5px; line-height: 1.12; }
+  .portrait { width: 30px; height: 30px; }
+  .slot { width: 30px; height: 30px; }
+  /* Num cartão baixo, a fila fica sempre à vista, e o texto rola por trás dela. */
+  .queue { position: sticky; bottom: 0; padding-top: 2px; background: var(--paper-light); }
+  /* As ordens ficam em uma faixa que rola para o lado. */
+  .actions { flex-wrap: nowrap; overflow: auto hidden; gap: 4px; padding: 2px; }
+  .actions > * { flex: none; }
+  :is(.research, .orders) h3 { font-size: 10.5px; line-height: 13px; margin-bottom: 1px; }
+  .orders, .research { padding: 0; }
+  :is(.research, .orders) div, .orders.mixed div { gap: 3px; grid-auto-columns: auto; }
+  .orders button, .research button, .orders.mixed button { width: 60px; height: 42px; padding: 1px 2px; gap: 0; font-size: 9.5px; }
+  .research button { width: 66px; }
+  .orders button > img, .research button > img { width: 22px; height: 22px; }
+  .orders.mixed .label { display: grid; }
+  .orders.cards div { grid-template-rows: 87px; }
+  .actions button:has(small) { width: 84px; height: 100%; font-size: 12px; gap: 2px; }
+  .actions button:has(small) > img { width: 28px; height: 28px; }
+  .actions .badge { top: 1px; right: 1px; font-size: 10px; }
+
+  .touchbar { gap: 4px; }
+  .tool { width: 50px; height: 46px; }
+  .idle { left: calc(var(--atlas) + 14px + var(--left)); bottom: calc(var(--footer) + var(--bottom) + 8px); width: 44px; height: 44px; }
+  .cities { top: calc(50px + var(--top)); left: calc(8px + var(--left)); height: calc(100% - 175px - var(--top)); grid-template-rows: repeat(auto-fill, 38px); min-height: 38px; }
+  .town { width: 38px; height: 38px; }
+  .town b { font-size: 17px; }
+  .studies, .studies.aside { top: calc(50px + var(--top)); right: calc(8px + var(--right)); width: 168px; }
+  .studies.aside { visibility: hidden; }
+  /* As três primeiras: o resto está na fila de cada construção. */
+  .study:nth-child(n + 4) { display: none; }
+  .study { grid-template-columns: 22px 1fr auto; padding: 1px 5px 4px 3px; }
+  .study img { width: 22px; height: 22px; }
+  .study strong { font-size: 12px; }
+  .study small { display: none; }
+  .study img { grid-row: auto; }
+  .drawer, .groups:not(:empty) ~ .drawer {
+    top: calc(48px + var(--top)); right: calc(8px + var(--right)); width: min(380px, calc(100% - 16px)); z-index: 3;
+    max-height: calc(100% - 56px - var(--top) - var(--bottom));
+  }
+  .toast { top: calc(50px + var(--top)); max-width: 74vw; font-size: 14.5px; }
+  .messages { top: calc(54px + var(--top)); padding: 2px 10px; }
+  .victory { font-size: 19px; }
+  .tip { width: 300px; border-width: 9px; border-image-width: 9px; padding: 0 2px; gap: 2px; }
+  .tip strong { font-size: 15px; }
+  .tip p { font-size: 13px; line-height: 1.2; }
+  .report { width: 270px; max-height: calc(100% - 60px - var(--top)); overflow-y: auto; pointer-events: auto; font-size: 14px; }
+
+  .title { gap: 12px; }
+  .title h1 { font-size: 46px; }
+  .title h1 img { height: 96px; }
+  .title nav button { font-size: 19px; }
+  .title footer { font-size: 12px; }
+  .card { padding: 6px 8px 8px; }
+  .card h1 { font-size: 24px; padding-bottom: 5px; }
+  .playbill { gap: 10px 22px; }
+}
+
+/* Deitado: o nome do jogo de um lado, os botões do outro */
+@media (pointer: coarse) and (max-height: 540px) and (min-width: 560px) {
+  /* A barra de gestos do iPhone é fina: meia margem basta, e a altura faz falta ao mapa. */
+  :root { --bottom: calc(env(safe-area-inset-bottom, 0px) / 2); }
+  .title { grid-template: "name nav" 1fr "credits credits" auto / 1fr 1fr; align-items: center; min-height: calc(100% + 60px); padding-top: 8px; }
+  .title h1 { grid-area: name; grid-template-columns: auto; justify-items: center; gap: 0; font-size: 38px; }
+  .title h1 img { height: 120px; }
+  .title nav { grid-area: nav; width: min(340px, 100%); gap: 7px; }
+  .title footer { grid-area: credits; }
+}
+
+/* Em pé: os recursos em uma linha só deles, e a seleção acima das ordens */
+@media (pointer: coarse) and (max-width: 559px) and (orientation: portrait) {
+  :root { --atlas: 170px; --footer: 208px; }
+  .ledger { order: 3; width: 100%; justify-content: space-between; }
+  .plaque { flex: 1; }
+  .atlas { bottom: calc(var(--footer) + var(--bottom) + 10px); }
+  .hud-bottom.empty ~ .atlas { --footer: 0px; }
+  .hud-bottom { flex-direction: column; padding-left: calc(8px + var(--left)); gap: 4px; }
+  .selection { flex: 0 0 86px; }
+  .actions { flex: 1; min-height: 0; }
+  .idle { left: calc(12px + var(--left)); bottom: calc(var(--footer) + var(--bottom) + 104px); }
+  .touchbar { flex-flow: column-reverse; }
+  .groups { right: calc(72px + var(--right)); bottom: calc(var(--footer) + var(--bottom) + 14px); flex-flow: row-reverse wrap; justify-content: start; max-width: 130px; }
+  .cities, .studies, .studies.aside { top: calc(92px + var(--top)); }
+  .cities { height: calc(100% - 480px - var(--top)); }
+  .drawer, .groups:not(:empty) ~ .drawer { top: calc(90px + var(--top)); max-height: calc(100% - 100px - var(--top) - var(--bottom)); }
+  .toast { top: calc(92px + var(--top)); max-width: 92vw; width: max-content; }
+  .messages { top: calc(96px + var(--top)); width: 92vw; }
+  .tip { width: calc(100% - 20px); max-width: 360px; }
+  .title h1 { grid-template-columns: auto; justify-items: center; gap: 4px; }
+  .title h1 img { height: 150px; }
+  .stepper { grid-template-columns: 1fr 44px minmax(110px, 140px) 44px; font-size: 15px; }
+  .playbill section + section::before { display: none; }
+  .chart { grid-template-columns: 1fr 150px; }
+  .report { max-width: calc(100% - 16px); }
+}

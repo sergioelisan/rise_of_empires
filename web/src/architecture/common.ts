@@ -33,10 +33,11 @@ const farm: Plan = (c, s) => {
         bush(b, x + px, 0.13, z, 0.07, tint(LEAF, 1 + 0.3 * (k % 3)));
         b.box(x + px + 0.03, 0.12, z + 0.055, 0.035, 0.05, 0.03, [0.3, 0.05, 0.22]);
       } else {
-        const color = wet ? ([0.16, 0.34, 0.04] as Rgb) : tint(STRAW, 0.8 + 0.15 * (k % 3));
-        b.addCone(v3(x + px, 0.05, z + shift), 0.034, height, 4, k, color);
+        const maize = s.crop === "maize";
+        const color = wet || maize ? ([0.16, 0.34, 0.04] as Rgb) : tint(STRAW, 0.8 + 0.15 * (k % 3));
+        b.addCone(v3(x + px, 0.05, z + shift), 0.034, height * (maize ? 1.5 : 1), 4, k, color);
         // Espigas pesadas, mais claras que a palha
-        if (!wet) b.addFacetedCrown(v3(x + px + 0.012, 0.05 + height, z + shift), 0.022, 0.04, k, tint(STRAW, 1.35));
+        if (!wet) b.addFacetedCrown(v3(x + px + 0.012, 0.05 + height * (maize ? 0.9 : 1), z + shift), 0.022, 0.04, k, tint(STRAW, 1.35));
       }
     });
   };
@@ -226,7 +227,7 @@ const mill: Plan = (c, s) => {
   const { b, m, age, primary } = c;
   b.paving(0, 0.012, 0, 1.8, 1.8, [0.36, 0.27, 0.14], 0.3);
   b.at(-0.4, 0, -0.42, 0, () => s.house(c, 0.86, 0.74, 0.58));
-  if (age >= 2 && s.crop !== "rice") {
+  if (age >= 2 && s.crop !== "rice" && s.crop !== "maize") {
     // Moinho de vento, com as velas voltadas para a frente
     b.at(0.46, 0, -0.32, 0, () => {
       b.cylinder(0, 0, 0, 0.35, 0.14, m.stone, 12, 0.33);

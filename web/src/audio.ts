@@ -1,6 +1,8 @@
 // Efeitos sonoros sintetizados em código e os eventos da partida que os disparam.
 
-import type { Game, Sfx } from "./game";
+import { createAmbience } from "./ambience";
+import { createTroops } from "./troops";
+import type { Game, Sfx, VolumeChannel } from "./game";
 
 const RATE = 22050;
 const TAU = Math.PI * 2;
@@ -54,13 +56,37 @@ const VOICES: Record<Sfx, Voice> = {
   victory: fanfare(0.85, [392, 493.88, 587.33, 783.99]),
 };
 
+type Channel = Exclude<VolumeChannel, "music">;
+
+/** O que não é das unidades, como cliques e avisos do império, segue o volume das construções. */
+const UNIT_SFX: ReadonlySet<Sfx> = new Set<Sfx>(["order", "combat"]);
+
 export function createAudio(game: Game) {
   const context = new AudioContext();
+  // No iPhone, só o fim de um toque libera o som, e uma ligação ou a troca de aplicativo o interrompe de novo.
+  const abort = new AbortController();
+  const wake = () => {
+    if (context.state !== "running" && context.state !== "closed" && !document.hidden) void context.resume().catch(() => {});
+  };
+  for (const type of ["touchend", "click"]) addEventListener(type, wake, { signal: abort.signal, capture: true });
+  document.addEventListener("visibilitychange", wake, { signal: abort.signal });
+  /** Saída de cada controle de volume das Opções: em 100%, os sons tocam como foram gravados. */
+  const channel = (name: Channel) => {
+    const gain = new GainNode(context, { gain: game.volumes[name] / 100 });
+    gain.connect(context.destination);
+    return gain;
+  };
+  const channels: Record<Channel, GainNode> = { buildings: channel("buildings"), units: channel("units") };
   const buffers = new Map<Sfx, AudioBuffer>();
   const lastPlayed = new Map<Sfx, number>();
 
+  const troops = createTroops(game, context, channels.units);
+  const selected = () => game.selectedUnits.flatMap((id) => game.unit(id) ?? []);
+
   function play(sfx: Sfx): void {
     if (game.muted) return;
+    // Sem tropas na seleção, como no ponto de encontro de um Quartel, vale o som sintetizado.
+    if (sfx === "order" && troops.speak(selected(), "order")) return;
     const now = performance.now() / 1000;
     const gap = sfx === "combat" ? 0.35 : sfx === "click" ? 0.06 : 0.14;
     if (now - (lastPlayed.get(sfx) ?? -10) < gap) return;
@@ -76,10 +102,29 @@ export function createAudio(game: Game) {
     if (context.state === "suspended") void context.resume();
     const source = context.createBufferSource();
     source.buffer = buffer;
-    source.connect(context.destination);
+    source.connect(channels[UNIT_SFX.has(sfx) ? "units" : "buildings"]);
     source.start();
   }
   game.playSound = play;
+
+  const ambience = createAmbience(context, channels.buildings);
+  game.playBuilding = (b) => {
+    // Em obras ainda não há mercado nem oração: só a batida de construção.
+    if (!b.complete) return play("build");
+    if (game.muted) return;
+    if (context.state === "suspended") void context.resume();
+    void ambience.play(b.kind);
+  };
+
+  game.previewVolume = (name) => {
+    if (name === "units") {
+      if (!game.muted && !troops.speak([{ kind: "infantry", class: "Infantry" }], "order")) play("order");
+      return;
+    }
+    if (name !== "buildings" || game.muted) return;
+    if (context.state === "suspended") void context.resume();
+    void ambience.play("city_center");
+  };
 
   function measure() {
     const { snap, me, localPlayer } = game;
@@ -95,9 +140,26 @@ export function createAudio(game: Game) {
     };
   }
 
+  /** Unidades novas na seleção respondem; as que saem dela ou morrem, não. */
+  let chosen = new Set(game.selectedUnits);
+  let world = game.worldId;
+  function greet(): void {
+    const before = chosen;
+    chosen = new Set(game.selectedUnits);
+    if (world === game.worldId && !game.muted && game.selectedUnits.some((id) => !before.has(id))) troops.speak(selected(), "select");
+    world = game.worldId;
+  }
+
   let last = measure();
   return {
+    context,
     update(): void {
+      if (game.muted) {
+        ambience.stop();
+        troops.stop();
+      }
+      greet();
+      for (const name of ["buildings", "units"] as const) channels[name].gain.value = game.volumes[name] / 100;
       if (last.tick === game.snap.tick && last.world === game.worldId) return;
       const now = measure();
       const before = last;
@@ -113,8 +175,14 @@ export function createAudio(game: Game) {
         play("age");
         game.showToast("Nova cidade sob seu controle!");
       } else if (now.buildings > before.buildings) play("complete");
-      if (now.combat > before.combat) play("combat");
+      if (!game.muted && now.combat > before.combat) {
+        const recorded = game.snap.combat.filter((e) => e.tick > before.combat).map((e) => troops.hit(e));
+        if (recorded.includes(false)) play("combat");
+      }
     },
-    dispose: () => void context.close(),
+    dispose(): void {
+      abort.abort();
+      void context.close();
+    },
   };
 }

@@ -1,37 +1,21 @@
-// Terreno, água, árvores e a camada de fronteiras e névoa, tudo gerado a partir do mapa da simulação.
+// Terreno, água, árvores e a camada de fronteiras e névoa. O mapa é desenhado em pedaços, montados quando a
+// câmera chega perto e descartados depois: um mapa imenso custa o mesmo por quadro que um pequeno.
 
 import * as THREE from "three";
+import { CHUNK, MARGIN, PADDED, type Range } from "./chunks";
 import { FOG, NO_OWNER, TERRAIN, type Game } from "./game";
+import { createGroundPainter, GROUND_TILES, groundUv, waterUv } from "./ground";
 import { LowPoly, lowPolyMaterial, rgbToLinear, tint, v3, type Rgb } from "./lowpoly";
+import { mountainGeometry } from "./mountains";
+import { hash, hash01, mix } from "./noise";
+import { createRoads, ROAD_FRAGMENT, ROAD_PARS } from "./roads";
 
 const TAU = Math.PI * 2;
-const TERRAIN_PIXELS = 16;
-const WATER_PIXELS = 8;
 const OVERLAY_PIXELS = 4;
-
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-const smooth = (t: number) => t * t * (3 - 2 * t);
-const smoothstep = (lo: number, hi: number, x: number) => smooth(Math.min(1, Math.max(0, (x - lo) / (hi - lo))));
-const mix = (a: Rgb, b: Rgb, t: number): Rgb => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
-
-function hash(x: number, y: number, seed: number): number {
-  let h = Math.imul(x, 0x9e3779b1) ^ Math.imul(y, 0x85ebca77) ^ Math.imul(seed, 0xc2b2ae3d);
-  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
-  h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
-  return (h ^ (h >>> 15)) >>> 0;
-}
-const hash01 = (x: number, y: number, seed: number) => (hash(x, y, seed) >>> 8) / 2 ** 24;
-
-function noise(x: number, y: number, seed: number): number {
-  const x0 = Math.floor(x);
-  const y0 = Math.floor(y);
-  const fx = smooth(x - x0);
-  return lerp(
-    lerp(hash01(x0, y0, seed), hash01(x0 + 1, y0, seed), fx),
-    lerp(hash01(x0, y0 + 1, seed), hash01(x0 + 1, y0 + 1, seed), fx),
-    smooth(y - y0),
-  );
-}
+/** Pedaços guardados fora da tela, para voltar a eles sem remontar. */
+const SPARE_CHUNKS = 40;
+/** Altura das montanhas mais altas e alcance das sombras delas, em tiles. */
+const [HIGHEST, SHADOW] = [10, 7];
 
 /** Cores principal e de destaque da civilização de um jogador. */
 export function playerColors(game: Game, owner: number): [Rgb, Rgb] {
@@ -50,20 +34,8 @@ function colorTexture(data: Uint8Array<ArrayBuffer>, width: number, height: numb
   return texture;
 }
 
-/** Preenche uma textura RGBA com `paint(px, py)` em componentes de 0 a 1. */
-function paintTexture(width: number, height: number, paint: (px: number, py: number) => [Rgb, number]) {
-  const data = new Uint8Array(width * height * 4);
-  for (let py = 0, i = 0; py < height; py++) {
-    for (let px = 0; px < width; px++, i += 4) {
-      const [color, alpha] = paint(px, py);
-      for (let k = 0; k < 3; k++) data[i + k] = Math.min(1, Math.max(0, color[k])) * 255;
-      data[i + 3] = alpha * 255;
-    }
-  }
-  return colorTexture(data, width, height);
-}
-
-function terrainGeometry(game: Game, lift: number): THREE.BufferGeometry {
+/** Malha do chão do pedaço, com a posição de cada vértice na textura dada por `uv`. */
+function terrainGeometry(game: Game, { x0, y0, x1, y1 }: Range, lift: number, uv: (tiles: number) => number): THREE.BufferGeometry {
   const { width: w, height: h, heights } = game.map;
   const at = (x: number, y: number) =>
     heights[Math.min(h, Math.max(0, y)) * (w + 1) + Math.min(w, Math.max(0, x))];
@@ -71,17 +43,18 @@ function terrainGeometry(game: Game, lift: number): THREE.BufferGeometry {
   const normals: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
-  for (let y = 0; y <= h; y++) {
-    for (let x = 0; x <= w; x++) {
+  const stride = x1 - x0 + 1;
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
       positions.push(x, at(x, y) + lift, y);
       const dx = (at(x - 1, y) - at(x + 1, y)) / (x === 0 || x === w ? 1 : 2);
       const dz = (at(x, y - 1) - at(x, y + 1)) / (y === 0 || y === h ? 1 : 2);
       const length = Math.hypot(dx, 1, dz);
       normals.push(dx / length, 1 / length, dz / length);
-      uvs.push(x / w, y / h);
-      if (x < w && y < h) {
-        const i = y * (w + 1) + x;
-        indices.push(i, i + w + 1, i + 1, i + 1, i + w + 1, i + w + 2);
+      uvs.push(uv(x - x0), uv(y - y0));
+      if (x < x1 && y < y1) {
+        const i = (y - y0) * stride + x - x0;
+        indices.push(i, i + stride, i + 1, i + 1, i + stride, i + stride + 1);
       }
     }
   }
@@ -93,107 +66,53 @@ function terrainGeometry(game: Game, lift: number): THREE.BufferGeometry {
   return geometry;
 }
 
-function terrainTexture(game: Game): THREE.DataTexture {
-  const { width, height, seed, tiles } = game.map;
-  const forest = (x: number, y: number) => (tiles[y * width + x] === TERRAIN.forest ? 1 : 0);
-  const forestWeight = (wx: number, wz: number) => {
-    const gx = Math.min(width - 1, Math.max(0, wx - 0.5));
-    const gz = Math.min(height - 1, Math.max(0, wz - 0.5));
-    const [x0, z0] = [Math.floor(gx), Math.floor(gz)];
-    const [x1, z1] = [Math.min(x0 + 1, width - 1), Math.min(z0 + 1, height - 1)];
-    const fx = smooth(gx - x0);
-    return lerp(lerp(forest(x0, z0), forest(x1, z0), fx), lerp(forest(x0, z1), forest(x1, z1), fx), smooth(gz - z0));
+function groundMaterial(map: THREE.Texture, uniforms: Record<string, THREE.IUniform>): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({ map, roughness: 0.96 });
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.fragmentShader = `uniform bool showGrid;\n${ROAD_PARS}\n${shader.fragmentShader}`.replace(
+      "#include <map_fragment>",
+      `#include <map_fragment>\nvec2 chunkTiles = ${GROUND_TILES};\n${ROAD_FRAGMENT}\nif (showGrid) diffuseColor.rgb *= diffuseColor.a;`,
+    );
   };
-
-  return paintTexture(width * TERRAIN_PIXELS, height * TERRAIN_PIXELS, (px, py) => {
-    const wx = (px + 0.5) / TERRAIN_PIXELS;
-    const wz = (py + 0.5) / TERRAIN_PIXELS;
-    const h = game.heightAt(wx, wz);
-    const slope = Math.hypot(
-      game.heightAt(wx + 0.35, wz) - game.heightAt(wx - 0.35, wz),
-      game.heightAt(wx, wz + 0.35) - game.heightAt(wx, wz - 0.35),
-    ) / 0.7;
-    const patches = noise(wx / 9, wz / 9, seed ^ 11);
-    const clumps = noise(wx / 2.2, wz / 2.2, seed ^ 23);
-    const dryness = noise(wx / 14, wz / 14, seed ^ 51);
-    const woods = forestWeight(wx, wz);
-
-    let color: Rgb;
-    if (h < 0) {
-      color = mix([0.08, 0.2, 0.27], [0.46, 0.52, 0.42], smoothstep(-0.95, -0.02, h));
-    } else {
-      const grass: Rgb = [0.24 + 0.14 * dryness, 0.44 + 0.04 * dryness, 0.16];
-      const forestFloor: Rgb = [0.16 + 0.06 * clumps, 0.3 + 0.05 * patches, 0.11];
-      const hillGrass: Rgb = [0.35 + 0.1 * dryness, 0.43, 0.19];
-      const rock: Rgb = [0.42 + 0.07 * clumps, 0.4 + 0.06 * clumps, 0.38 + 0.05 * clumps];
-      const sand = mix([0.56, 0.5, 0.35], [0.76, 0.69, 0.49], smoothstep(0, 0.09, h));
-      const lowland = mix(mix(grass, forestFloor, woods * 0.82), hillGrass, smoothstep(1.05, 1.85, h));
-      const land = mix(sand, lowland, smoothstep(0.08, 0.28, h));
-      const stony = mix(land, rock, Math.max(smoothstep(1.85, 2.45, h), smoothstep(0.52, 0.95, slope) * 0.9));
-      const snowLine = 2.6 + 0.3 * (patches - 0.5);
-      const snow = smoothstep(snowLine, snowLine + 0.45, h) * (1 - smoothstep(0.95, 1.6, slope) * 0.55);
-      color = mix(stony, [0.88, 0.9, 0.93], snow);
-    }
-    let detail = 0.8 + 0.22 * patches + 0.1 * clumps + 0.07 * hash01(px, py, seed ^ 37);
-    const onGrid = px % TERRAIN_PIXELS === 0 || py % TERRAIN_PIXELS === 0;
-    if (onGrid && h >= 0.05 && h < 2 && woods < 0.45) detail *= 0.94;
-    return [[color[0] * detail, color[1] * detail, color[2] * detail], 1];
-  });
+  return material;
 }
 
-function waterTexture(game: Game): THREE.DataTexture {
-  const { width, height } = game.map;
-  const seed = game.map.seed ^ 0x7a3195c2;
-  return paintTexture(width * WATER_PIXELS, height * WATER_PIXELS, (px, py) => {
-    const wx = (px + 0.5) / WATER_PIXELS;
-    const wz = (py + 0.5) / WATER_PIXELS;
-    const depth = -game.heightAt(wx, wz);
-    if (depth <= -0.02) return [[0, 0, 0], 0];
-    const rippleA = noise(wx * 0.85, wz * 1.45, seed ^ 19);
-    const rippleB = noise(wx * 2.4, wz * 2.1, seed ^ 71);
-    const wave = 0.86 + 0.18 * rippleA + 0.1 * rippleB;
-    const base = tint(mix([0.11, 0.44, 0.52], [0.04, 0.17, 0.36], smoothstep(0, 0.75, depth)), wave);
-    const foam = (1 - smoothstep(0, 0.12, depth)) * (0.45 + 0.55 * rippleB);
-    return [mix(base, [0.84, 0.92, 0.95], foam * 0.65), lerp(0.45, 0.9, smoothstep(-0.02, 0.55, depth))];
-  });
-}
-
-function waterGeometry({ map: { width, height } }: Game): THREE.BufferGeometry {
+function waterGeometry({ x0, y0, x1, y1 }: Range): THREE.BufferGeometry {
   const geometry = new THREE.BufferGeometry();
-  const positions = [0, 0, 0, 0, 0, height, width, 0, 0, width, 0, height];
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  const [u, v] = [waterUv(x1 - x0), waterUv(y1 - y0)];
+  const o = waterUv(0);
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute([x0, 0, y0, x0, 0, y1, x1, 0, y0, x1, 0, y1], 3));
   geometry.setAttribute("normal", new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
-  geometry.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, 0, 1, 1, 0, 1, 1], 2));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute([o, o, o, v, u, o, u, v], 2));
   geometry.setIndex([0, 1, 2, 2, 1, 3]);
   return geometry;
 }
 
-function propsGeometry(game: Game): THREE.BufferGeometry {
-  const { width, height, tiles, seed } = game.map;
-  const b = new LowPoly();
-  const up = (p: THREE.Vector3, y: number) => v3(p.x, p.y + y, p.z);
+/** Modelos de tamanho 1, virados para +X, repetidos em cada árvore e pedra. */
+function propShapes(): Record<"pine" | "oak" | "stone", THREE.BufferGeometry> {
+  const pine = new LowPoly();
+  pine.addTaperedPrism(v3(0, 0, 0), 0.08, 0.05, 0.42, 5, 0, [0.28, 0.18, 0.11]);
+  const layers = [[0.3, 0.44, 0.56, 0.9], [0.64, 0.35, 0.5, 1], [0.95, 0.24, 0.44, 1.12]];
+  layers.forEach(([y, radius, size, light], i) =>
+    pine.addCone(v3(0, y, 0), radius, size, 6, i * 0.52, tint([0.11, 0.29, 0.14], light)));
+  const oak = new LowPoly();
+  oak.addTaperedPrism(v3(0, 0, 0), 0.09, 0.055, 0.52, 5, 0, [0.32, 0.21, 0.13]);
+  oak.addFacetedCrown(v3(0, 0.78, 0), 0.38, 0.34, 0, [0.18, 0.38, 0.12]);
+  oak.addFacetedCrown(v3(0.14, 0.94, 0), 0.26, 0.25, 1.1, [0.23, 0.45, 0.14]);
+  const stone = new LowPoly();
+  stone.addFacetedCrown(v3(0, 0, 0), 1, 0.65, 0, [1, 1, 1]);
+  return { pine: pine.build(), oak: oak.build(), stone: stone.build() };
+}
 
-  const tree = (base: THREE.Vector3, scale: number, yaw: number, shade: number, pine: boolean) => {
-    if (pine) {
-      b.addTaperedPrism(base, 0.08 * scale, 0.05 * scale, 0.42 * scale, 5, yaw, tint([0.28, 0.18, 0.11], shade));
-      const layers = [[0.3, 0.44, 0.56, 0.9], [0.64, 0.35, 0.5, 1], [0.95, 0.24, 0.44, 1.12]];
-      layers.forEach(([y, radius, size, light], i) => {
-        const color = tint([0.11, 0.29, 0.14], shade * light);
-        b.addCone(up(base, y * scale), radius * scale, size * scale, 6, yaw + i * 0.52, color);
-      });
-      return;
-    }
-    b.addTaperedPrism(base, 0.09 * scale, 0.055 * scale, 0.52 * scale, 5, yaw, tint([0.32, 0.21, 0.13], shade));
-    const center = up(base, 0.78 * scale);
-    b.addFacetedCrown(center, 0.38 * scale, 0.34 * scale, yaw, tint([0.18, 0.38, 0.12], shade));
-    const side = v3(
-      center.x + Math.cos(yaw) * 0.14 * scale, center.y + 0.16 * scale, center.z + Math.sin(yaw) * 0.14 * scale,
-    );
-    b.addFacetedCrown(side, 0.26 * scale, 0.25 * scale, yaw + 1.1, tint([0.23, 0.45, 0.14], shade));
-  };
+interface Prop { position: THREE.Vector3; scale: number; yaw: number; color: Rgb }
 
-  for (let ty = 0; ty < height; ty++) {
-    for (let tx = 0; tx < width; tx++) {
+/** Árvores e pedras do pedaço. */
+function placeProps(game: Game, { x0, y0, x1, y1 }: Range): Record<"pine" | "oak" | "stone", Prop[]> {
+  const { width, tiles, seed } = game.map;
+  const props: ReturnType<typeof placeProps> = { pine: [], oak: [], stone: [] };
+  for (let ty = y0; ty < y1; ty++) {
+    for (let tx = x0; tx < x1; tx++) {
       const kind = tiles[ty * width + tx];
       const random = (salt: number) => hash01(tx, ty, seed ^ salt);
       if (kind === TERRAIN.forest) {
@@ -205,148 +124,294 @@ function propsGeometry(game: Game): THREE.BufferGeometry {
           const wz = ty + 0.18 + 0.64 * at(0xb2);
           const wy = game.heightAt(wx, wz);
           if (wy < 0.12) continue;
-          tree(v3(wx, wy - 0.08, wz), 0.78 + 0.44 * at(0xc3), TAU * at(0xd4), 0.85 + 0.3 * at(0xf6), at(0xe5) < 0.58);
+          const shade = 0.85 + 0.3 * at(0xf6);
+          props[at(0xe5) < 0.58 ? "pine" : "oak"].push({
+            position: v3(wx, wy - 0.08, wz), scale: 0.78 + 0.44 * at(0xc3), yaw: TAU * at(0xd4), color: [shade, shade, shade],
+          });
         }
       } else if (kind === TERRAIN.mountain || kind === TERRAIN.hill) {
+        // Pedras soltas nas colinas e, mais juntas, no sopé das montanhas; algumas com veios de ferro.
         const mountain = kind === TERRAIN.mountain;
-        const salt = mountain ? 0 : 0x6666;
-        if (random(0x3333 + salt) >= (mountain ? 0.42 : 0.1)) continue;
-        const wx = tx + 0.25 + 0.5 * random(0x4444 + salt);
-        const wz = ty + 0.25 + 0.5 * random(0x5555 + salt);
+        if (random(0x9999) >= (mountain ? 0.5 : 0.1)) continue;
+        const wx = tx + 0.25 + 0.5 * random(0x2222);
+        const wz = ty + 0.25 + 0.5 * random(0x3333);
         const wy = game.heightAt(wx, wz);
-        const scale = mountain ? 0.24 + 0.32 * random(0x6666) : 0.16 + 0.18 * random(0xcccc);
-        const tone = mountain ? 0.34 + 0.14 * random(0x8888) : 0.36 + 0.12 * random(0xeeee);
-        const stone: Rgb = mountain
-          ? mix([tone * 1.04, tone, tone * 0.96], [0.86, 0.88, 0.91], smoothstep(2.6, 3.3, wy))
-          : [tone * 1.05, tone * 1.02, tone * 0.94];
-        const center = v3(wx, wy - 0.05 + scale * 0.42, wz);
-        b.addFacetedCrown(center, scale, scale * 0.65, TAU * random(0x7777 + salt), stone);
+        if (wy - game.groundAt(wx, wz) > 0.9) continue;
+        const scale = 0.16 + 0.18 * random(0xcccc);
+        const tone = 0.2 + 0.1 * random(0xeeee);
+        const color: Rgb = mountain && random(0x4444) < 0.45 ? [tone * 1.05, tone * 0.42, tone * 0.22] : [tone, tone * 1.01, tone * 1.02];
+        props.stone.push({ position: v3(wx, wy - 0.05 + scale * 0.42, wz), scale, yaw: TAU * random(0x7777), color });
       }
     }
   }
-  return b.build();
+  return props;
 }
 
 /** Cor do alcance da cidade selecionada. */
 const CITY_RANGE: Rgb = [255, 228, 140];
 
 /**
- * Fronteiras nacionais, véu da névoa de guerra e alcance da cidade selecionada. `painted` guarda o que
- * cada tile mostra: a névoa muda várias vezes por segundo, mas em poucos tiles.
+ * Fronteiras nacionais, véu da névoa de guerra e alcance da cidade selecionada, no pedaço que começa em
+ * `(x0, y0)`. `painted` guarda o que cada tile mostra: a névoa muda várias vezes por segundo, mas em poucos
+ * tiles. Devolve se algum mudou.
  */
-function paintOverlay(game: Game, data: Uint8Array, painted: Int32Array): void {
+function paintOverlay(game: Game, { x0, y0 }: Range, areas: Game["selectedAreas"], data: Uint8Array, painted: Int32Array): boolean {
   const { width: w, height: h } = game.map;
   const n = OVERLAY_PIXELS;
-  const city = game.selectedCity;
+  let changed = false;
   // A mesma conta da simulação (`cityRange`): distância em tiles até o centro.
   const inCity = (x: number, y: number) =>
-    city !== undefined && (x - city.tile[0]) ** 2 + (y - city.tile[1]) ** 2 <= city.range ** 2;
+    areas.some(({ tile, range }) => (x - tile[0]) ** 2 + (y - tile[1]) ** 2 <= range ** 2);
   const colors = new Map(
     game.snap.players.map((p) => [p.id, game.playerNation(p.id)?.primaryColorRgb ?? [220, 56, 56]]),
   );
-  for (let ty = 0; ty < h; ty++) {
-    for (let tx = 0; tx < w; tx++) {
-      const fog = game.fogAt([tx, ty]);
-      const owner = game.owners[ty * w + tx];
-      const differs = (x: number, y: number) =>
-        x >= 0 && y >= 0 && x < w && y < h && game.owners[y * w + x] !== owner;
-      const [left, right, above, below] = [
-        differs(tx - 1, ty), differs(tx + 1, ty), differs(tx, ty - 1), differs(tx, ty + 1),
-      ];
-      const inside = fog !== FOG.unexplored && inCity(tx, ty);
-      const [cityLeft, cityRight, cityAbove, cityBelow] = [
-        !inCity(tx - 1, ty), !inCity(tx + 1, ty), !inCity(tx, ty - 1), !inCity(tx, ty + 1),
-      ].map((outside) => inside && outside);
-      const flags = [left, right, above, below, inside, cityLeft, cityRight, cityAbove, cityBelow]
-        .reduce((bits, flag) => bits * 2 + Number(flag), 0);
-      const look = 1 + flags + 512 * (fog + 4 * owner);
-      if (painted[ty * w + tx] === look) continue;
-      painted[ty * w + tx] = look;
-      const color = colors.get(owner) ?? [0, 0, 0];
-      for (let sy = 0; sy < n; sy++) {
-        for (let sx = 0; sx < n; sx++) {
-          const edge = (sx === 0 && left) || (sx === n - 1 && right) || (sy === 0 && above) || (sy === n - 1 && below);
-          let [r, g, b] = color;
-          let alpha = owner === NO_OWNER ? 0 : edge ? 0.88 : 0.09;
-          if (fog === FOG.unexplored) {
-            [r, g, b, alpha] = [13, 18, 26, 0.9];
-          } else if (fog === FOG.explored) {
-            const veil = 0.42;
-            const out = veil + alpha * (1 - veil);
-            const blend = (c: number, dark: number) => (dark * veil + c * alpha * (1 - veil)) / out;
-            [r, g, b, alpha] = [blend(r, 10), blend(g, 15), blend(b, 23), out];
-          }
-          if (inside) {
-            const rim = (sx === 0 && cityLeft) || (sx === n - 1 && cityRight)
-              || (sy === 0 && cityAbove) || (sy === n - 1 && cityBelow);
-            const top = rim ? 0.9 : 0.26;
-            const out = top + alpha * (1 - top);
-            [r, g, b] = mix([r, g, b], CITY_RANGE, top / out);
-            alpha = out;
-          }
-          const i = ((ty * n + sy) * w * n + tx * n + sx) * 4;
-          data[i] = r;
-          data[i + 1] = g;
-          data[i + 2] = b;
-          data[i + 3] = alpha * 255;
+  for (let i = 0; i < PADDED * PADDED; i++) {
+    const [px, py] = [i % PADDED, Math.floor(i / PADDED)];
+    // Na beira do mapa, a margem repete o último tile.
+    const tx = Math.min(w - 1, Math.max(0, x0 + px - MARGIN));
+    const ty = Math.min(h - 1, Math.max(0, y0 + py - MARGIN));
+    const fog = game.fogAt([tx, ty]);
+    const owner = game.owners[ty * w + tx];
+    const differs = (x: number, y: number) =>
+      x >= 0 && y >= 0 && x < w && y < h && game.owners[y * w + x] !== owner;
+    const [left, right, above, below] = [
+      differs(tx - 1, ty), differs(tx + 1, ty), differs(tx, ty - 1), differs(tx, ty + 1),
+    ];
+    const inside = fog !== FOG.unexplored && inCity(tx, ty);
+    const [cityLeft, cityRight, cityAbove, cityBelow] = [
+      !inCity(tx - 1, ty), !inCity(tx + 1, ty), !inCity(tx, ty - 1), !inCity(tx, ty + 1),
+    ].map((outside) => inside && outside);
+    const flags = [left, right, above, below, inside, cityLeft, cityRight, cityAbove, cityBelow]
+      .reduce((bits, flag) => bits * 2 + Number(flag), 0);
+    const look = 1 + flags + 512 * (fog + 4 * owner);
+    if (painted[i] === look) continue;
+    painted[i] = look;
+    changed = true;
+    const color = colors.get(owner) ?? [0, 0, 0];
+    for (let sy = 0; sy < n; sy++) {
+      for (let sx = 0; sx < n; sx++) {
+        const edge = (sx === 0 && left) || (sx === n - 1 && right) || (sy === 0 && above) || (sy === n - 1 && below);
+        let [r, g, b] = color;
+        let alpha = owner === NO_OWNER ? 0 : edge ? 0.88 : 0.09;
+        if (fog === FOG.unexplored) {
+          [r, g, b, alpha] = [13, 18, 26, 0.9];
+        } else if (fog === FOG.explored) {
+          const veil = 0.42;
+          const out = veil + alpha * (1 - veil);
+          const blend = (c: number, dark: number) => (dark * veil + c * alpha * (1 - veil)) / out;
+          [r, g, b, alpha] = [blend(r, 10), blend(g, 15), blend(b, 23), out];
         }
+        if (inside) {
+          const rim = (sx === 0 && cityLeft) || (sx === n - 1 && cityRight)
+            || (sy === 0 && cityAbove) || (sy === n - 1 && cityBelow);
+          const top = rim ? 0.9 : 0.26;
+          const out = top + alpha * (1 - top);
+          [r, g, b] = mix([r, g, b], CITY_RANGE, top / out);
+          alpha = out;
+        }
+        const at = ((py * n + sy) * PADDED * n + px * n + sx) * 4;
+        data[at] = r;
+        data[at + 1] = g;
+        data[at + 2] = b;
+        data[at + 3] = alpha * 255;
       }
     }
   }
+  return changed;
 }
 
-export function createTerrain(game: Game, scene: THREE.Scene) {
-  let root: THREE.Group | null = null;
-  let overlay: THREE.DataTexture;
-  let painted: Int32Array;
-  let worldId = -1;
-  let overlayKey = "";
+/** No sopé a rocha fica rente ao chão: um pouco à frente dele na tela, as duas malhas não se misturam. */
+const NEARER = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 };
 
-  function rebuild(): void {
-    if (root) disposeTree(root);
-    root = new THREE.Group();
-    const ground = new THREE.Mesh(
-      terrainGeometry(game, 0), new THREE.MeshStandardMaterial({ map: terrainTexture(game), roughness: 0.96 }),
-    );
-    ground.receiveShadow = true;
+const overlayUv = (tiles: number) => (tiles + MARGIN) / PADDED;
 
-    const { width, height } = game.map;
-    const [w, h] = [width * OVERLAY_PIXELS, height * OVERLAY_PIXELS];
-    overlay = colorTexture(new Uint8Array(w * h * 4), w, h);
-    painted = new Int32Array(width * height);
-    const veil = new THREE.Mesh(
-      terrainGeometry(game, 0.04),
-      new THREE.MeshBasicMaterial({ map: overlay, transparent: true, depthWrite: false }),
-    );
-    veil.renderOrder = 1;
+/** Tudo que se desenha num pedaço do mapa. */
+function createChunk(game: Game, range: Range, shared: ReturnType<typeof createShared>) {
+  const { x0, y0, x1, y1 } = range;
+  const { map } = game;
+  const root = new THREE.Group();
+  const own: { dispose(): void }[] = [];
+  const keep = <T extends { dispose(): void }>(resource: T): T => {
+    own.push(resource);
+    return resource;
+  };
 
+  const roads = keep(shared.roads.createMask(range));
+  const painted = keep(shared.painter.paint("ground", x0, y0));
+  const ground = new THREE.Mesh(
+    keep(terrainGeometry(game, range, 0, groundUv)),
+    keep(groundMaterial(painted.texture, { showGrid: shared.showGrid, ...roads.uniforms })),
+  );
+  ground.receiveShadow = true;
+
+  const side = PADDED * OVERLAY_PIXELS;
+  const pixels = new Uint8Array(side * side * 4);
+  const looks = new Int32Array(PADDED * PADDED);
+  const overlay = keep(colorTexture(pixels, side, side));
+  const veilMaterial = (look: object = {}) => keep(new THREE.MeshBasicMaterial({ map: overlay, transparent: true, depthWrite: false, ...look }));
+  const veil = new THREE.Mesh(keep(terrainGeometry(game, range, 0.04, overlayUv)), veilMaterial());
+  veil.renderOrder = 1;
+  root.add(ground, veil);
+
+  let [wet, rocky] = [false, false];
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) wet ||= map.heights[y * (map.width + 1) + x] < 0.02;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) rocky ||= map.tiles[y * map.width + x] === TERRAIN.mountain;
+  if (rocky) {
+    const mountains = new THREE.Mesh(keep(mountainGeometry(game, range, overlayUv)), shared.rock);
+    mountains.castShadow = mountains.receiveShadow = true;
+    // Mesma malha por cima: as montanhas também recebem a névoa e as fronteiras.
+    const mountainVeil = new THREE.Mesh(mountains.geometry, veilMaterial(NEARER));
+    mountainVeil.renderOrder = 1;
+    root.add(mountains, mountainVeil);
+  }
+  if (wet) {
     const water = new THREE.Mesh(
-      waterGeometry(game),
-      new THREE.MeshStandardMaterial({
-        map: waterTexture(game), transparent: true, depthWrite: false, roughness: 0.35,
-      }),
+      keep(waterGeometry(range)),
+      keep(new THREE.MeshStandardMaterial({
+        map: keep(shared.painter.paint("water", x0, y0)).texture, transparent: true, depthWrite: false, roughness: 0.35,
+      })),
     );
     water.renderOrder = 2;
     water.receiveShadow = true;
+    root.add(water);
+  }
 
-    const props = new THREE.Mesh(propsGeometry(game), lowPolyMaterial(0.9));
-    props.castShadow = props.receiveShadow = true;
-    root.add(ground, veil, water, props);
-    scene.add(root);
+  const pose = new THREE.Object3D();
+  const color = new THREE.Color();
+  for (const [kind, props] of Object.entries(placeProps(game, range)) as [keyof typeof shared.shapes, Prop[]][]) {
+    if (!props.length) continue;
+    const mesh = keep(new THREE.InstancedMesh(shared.shapes[kind], shared.props, props.length));
+    props.forEach((prop, i) => {
+      pose.position.copy(prop.position);
+      pose.rotation.y = -prop.yaw;
+      pose.scale.setScalar(prop.scale);
+      pose.updateMatrix();
+      mesh.setMatrixAt(i, pose.matrix);
+      mesh.setColorAt(i, color.setRGB(...prop.color));
+    });
+    mesh.castShadow = mesh.receiveShadow = true;
+    root.add(mesh);
+  }
+
+  let key = "";
+  return {
+    root,
+    lastSeen: 0,
+    /** Acompanha a névoa, as fronteiras, a seleção e as ruas. */
+    update(): void {
+      roads.update();
+      const near = ({ tile: [x, y], range: r }: Game["selectedAreas"][number]) =>
+        x + r >= x0 - MARGIN && x - r <= x1 + MARGIN && y + r >= y0 - MARGIN && y - r <= y1 + MARGIN;
+      const areas = game.selectedAreas.filter(near);
+      const newKey = `${game.chunkVersion(x0, y0)}:${game.showFog}:${areas.map((a) => `${a.tile}/${a.range}`)}`;
+      if (key === newKey) return;
+      key = newKey;
+      if (paintOverlay(game, range, areas, pixels, looks)) overlay.needsUpdate = true;
+    },
+    dispose(): void {
+      root.removeFromParent();
+      for (const resource of own) resource.dispose();
+    },
+  };
+}
+
+/** O que todos os pedaços de um mapa usam. */
+function createShared(game: Game, renderer: THREE.WebGLRenderer) {
+  const shapes = propShapes();
+  const [painter, roads] = [createGroundPainter(renderer, game.map), createRoads(game)];
+  const [rock, props] = [lowPolyMaterial(0.92), lowPolyMaterial(0.9)];
+  Object.assign(rock, NEARER);
+  return {
+    shapes, painter, roads, rock, props,
+    showGrid: { value: false },
+    dispose(): void {
+      for (const resource of [painter, rock, props, ...Object.values(shapes)]) resource.dispose();
+    },
+  };
+}
+
+export function createTerrain(game: Game, scene: THREE.Scene, camera: THREE.Camera, renderer: THREE.WebGLRenderer) {
+  const chunks = new Map<number, ReturnType<typeof createChunk>>();
+  let shared: ReturnType<typeof createShared> | null = null;
+  let worldId = -1;
+  let frame = 0;
+  const frustum = new THREE.Frustum();
+  const box = new THREE.Box3();
+  const corner = new THREE.Vector3();
+
+  function clear(): void {
+    for (const chunk of chunks.values()) chunk.dispose();
+    chunks.clear();
+    shared?.dispose();
+    shared = null;
+  }
+
+  /** Pedaços à vista e, em volta deles, os que a câmera pode alcançar em seguida. */
+  function around(): { seen: number[]; next: number[] } {
+    const { width, height } = game.map;
+    frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    // O pedaço de chão sob a tela é um retângulo girado: primeiro a caixa em volta dele, depois um a um.
+    const area = new THREE.Box2();
+    const down = camera.getWorldDirection(new THREE.Vector3());
+    for (const [x, y] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
+      corner.set(x, y, 0).unproject(camera);
+      corner.addScaledVector(down, -corner.y / down.y);
+      area.expandByPoint(new THREE.Vector2(corner.x, corner.z));
+    }
+    const reach = HIGHEST * 2 + SHADOW + CHUNK / 2;
+    const first = (v: number) => Math.max(0, Math.floor((v - reach) / CHUNK));
+    const last = (v: number, size: number) => Math.min(Math.ceil(size / CHUNK) - 1, Math.floor((v + reach) / CHUNK));
+    const [seen, next]: number[][] = [[], []];
+    for (let cy = first(area.min.y); cy <= last(area.max.y, height); cy++) {
+      for (let cx = first(area.min.x); cx <= last(area.max.x, width); cx++) {
+        const [x, y] = [cx * CHUNK, cy * CHUNK];
+        box.min.set(x - SHADOW, -2, y - SHADOW);
+        box.max.set(x + CHUNK + SHADOW, HIGHEST, y + CHUNK + SHADOW);
+        const id = cy * Math.ceil(width / CHUNK) + cx;
+        if (frustum.intersectsBox(box)) seen.push(id);
+        else if (frustum.intersectsBox(box.expandByScalar(CHUNK / 2))) next.push(id);
+      }
+    }
+    return { seen, next };
+  }
+
+  function build(id: number): void {
+    const { width, height } = game.map;
+    const columns = Math.ceil(width / CHUNK);
+    const [x0, y0] = [(id % columns) * CHUNK, Math.floor(id / columns) * CHUNK];
+    const range = { x0, y0, x1: Math.min(width, x0 + CHUNK), y1: Math.min(height, y0 + CHUNK) };
+    const chunk = createChunk(game, range, shared!);
+    chunk.lastSeen = frame;
+    chunks.set(id, chunk);
+    scene.add(chunk.root);
   }
 
   return {
     update(): void {
-      if (worldId !== game.worldId) {
+      frame++;
+      if (worldId !== game.worldId || !shared) {
         worldId = game.worldId;
-        overlayKey = "";
-        rebuild();
+        clear();
+        shared = createShared(game, renderer);
       }
-      if (overlayKey !== game.overlayKey) {
-        overlayKey = game.overlayKey;
-        paintOverlay(game, overlay.image.data as Uint8Array, painted);
-        overlay.needsUpdate = true;
+      shared.showGrid.value = game.showGrid;
+      shared.roads.update();
+      const { seen, next } = around();
+      for (const id of seen) {
+        if (!chunks.has(id)) build(id);
+        const chunk = chunks.get(id)!;
+        chunk.lastSeen = frame;
+        chunk.update();
       }
+      // Um por quadro, para mover a câmera sem engasgar.
+      const ahead = next.find((id) => !chunks.has(id));
+      if (ahead !== undefined) build(ahead);
+      if (chunks.size > seen.length + next.length + SPARE_CHUNKS) {
+        const [oldest] = [...chunks].reduce((a, b) => (b[1].lastSeen < a[1].lastSeen ? b : a));
+        chunks.get(oldest)!.dispose();
+        chunks.delete(oldest);
+      }
+      for (const [id, chunk] of chunks) chunk.root.visible = seen.includes(id);
     },
   };
 }

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::math::{Fx, Vec2Fx, fxVecSerde};
+use crate::math::{Fx, Vec2Fx};
 
 /// Tipos de terreno da simulação. Determinam passabilidade e, nas fases seguintes, recursos.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -27,8 +27,9 @@ pub struct MapGrid {
     pub width: u32,
     pub height: u32,
     pub seed: u64,
-    #[serde(with = "fxVecSerde")]
+    #[serde(with = "crate::pack::heights")]
     heights: Vec<Fx>,
+    #[serde(with = "crate::pack::tiles")]
     tiles: Vec<TerrainType>,
 }
 
@@ -69,14 +70,18 @@ impl MapGrid {
         }
     }
 
-    /// Monta o mapa a partir das grades prontas do gerador (`mapgen`).
+    /// Monta o mapa a partir das grades prontas do gerador (`mapgen`). As alturas ficam em milésimos de
+    /// tile, mais do que se vê na tela, para o save não guardar ruído.
     pub(crate) fn fromParts(
         width: u32,
         height: u32,
         seed: u64,
-        heights: Vec<Fx>,
+        mut heights: Vec<Fx>,
         tiles: Vec<TerrainType>,
     ) -> Self {
+        for height in &mut heights {
+            *height = Fx::from_bits((height.to_bits() + (1 << 21)) & !((1 << 22) - 1));
+        }
         Self { width, height, seed, heights, tiles }
     }
 

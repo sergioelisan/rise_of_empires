@@ -27,6 +27,9 @@ export function createBuildings(game: Game, scene: THREE.Scene) {
   let lastTick = -1;
 
   const material = lowPolyMaterial(0.88);
+  // Construção principal desativada: as mesmas cores, apagadas.
+  const dimMaterial = lowPolyMaterial(1);
+  dimMaterial.color.set("#6f7075");
   const ringShape = new THREE.RingGeometry(0.88, 1.04, 56).rotateX(-Math.PI / 2);
   const ringMaterial = new THREE.MeshBasicMaterial({
     color: "#38e6f2", transparent: true, opacity: 0.9, depthWrite: false,
@@ -84,14 +87,14 @@ export function createBuildings(game: Game, scene: THREE.Scene) {
     trail.instanceMatrix.needsUpdate = true;
   }
 
-  function geometryFor(b: Building, age: number, key: string): THREE.BufferGeometry {
+  function geometryFor(b: Building, age: number, size: number, key: string): THREE.BufferGeometry {
     let geometry = meshes.get(key);
     if (!geometry) {
       const [primary, accent] = playerColors(game, b.owner);
       const { kind, wonder, footprint, complete } = b;
       // Construção conquistada: a arquitetura é de quem a ergueu, as cores são do dono atual.
       const nation = game.player(b.founder)?.nation ?? "";
-      geometry = buildBuildingMesh({ kind, wonder, nation, footprint, age, complete, primary, accent });
+      geometry = buildBuildingMesh({ kind, wonder, nation, footprint, age, size, complete, primary, accent });
       geometry.computeBoundingBox();
       meshes.set(key, geometry);
     }
@@ -127,12 +130,13 @@ export function createBuildings(game: Game, scene: THREE.Scene) {
     }
     for (const b of game.snap.buildings) {
       const age = game.player(b.owner)?.age ?? 0;
-      const key = `${b.kind}:${b.wonder}:${b.footprint}:${b.owner}:${b.founder}:${age}:${b.complete}`;
+      const size = b.city === null ? 0 : game.snap.cities.find((c) => c.id === b.city)?.size ?? 0;
+      const key = `${b.kind}:${b.wonder}:${b.footprint}:${b.owner}:${b.founder}:${age}:${size}:${b.complete}`;
       let view = views.get(b.id);
       if (!view) views.set(b.id, (view = createView(b)));
       if (view.meshKey !== key) {
         view.meshKey = key;
-        view.body.geometry = geometryFor(b, age, key);
+        view.body.geometry = geometryFor(b, age, size, key);
         // A barra de vida flutua logo acima do ponto mais alto do modelo.
         view.barBack.position.y = view.body.geometry.boundingBox!.max.y + 0.25;
         view.bar.position.y = view.barBack.position.y + 0.03;
@@ -165,6 +169,7 @@ export function createBuildings(game: Game, scene: THREE.Scene) {
         view.group.visible =
           b.owner === game.localPlayer || game.fogAt([b.tile[0] + half, b.tile[1] + half]) !== FOG.unexplored;
         view.ring.visible = selected;
+        view.body.material = b.disabled ? dimMaterial : material;
         view.bar.visible = view.barBack.visible = selected || !b.complete || b.hp < b.maxHp;
         const ratio = b.complete ? b.hp / Math.max(1, b.maxHp) : b.progress / Math.max(1, b.required);
         view.bar.scale.set(Math.min(1, Math.max(0.03, ratio)), 1.05, 1.05);

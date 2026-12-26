@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { defineConfig } from "vite";
+import { phone } from "./phone.js";
 import { RULE_SOURCES, buildRules } from "./rules.js";
 
 /** Serve `sim.wasm` e, ao salvar Rust ou RON, recompila e troca as regras sem perder a partida. */
@@ -59,8 +60,8 @@ function rules() {
   };
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   base: "./",
-  plugins: [rules()],
+  plugins: [rules(), mode === "phone" && phone()],
   build: { target: "esnext", chunkSizeWarningLimit: 1000 },
-});
+}));
