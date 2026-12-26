@@ -94,7 +94,7 @@ cd web && npm run typecheck
 
 ## Instaladores
 
-Prontos em [Releases](https://github.com/sergioelisan/rise_of_empires/releases): `.exe` (Windows), `.dmg` (macOS), `.deb` e `.AppImage` (Linux) e `.apk` (Android 8 ou mais novo). Os de Windows e macOS não têm certificado pago, então o sistema avisa na primeira abertura.
+Prontos em [Releases](https://github.com/sergioelisan/rise_of_empires/releases): `.exe` (Windows), `.deb` e `.AppImage` (Linux) e `.apk` (Android 8 ou mais novo). O de Windows não tem certificado pago, então o sistema avisa na primeira abertura. Ainda não há instalador de macOS.
 
 Para gerar os de uma versão nova, mude `version` em `web/package.json` e, dentro de `web`:
 
@@ -105,7 +105,7 @@ npm run package:android    # .apk (precisa do Android SDK e de Java)
 npm run package:mac        # .dmg, só num Mac
 ```
 
-Tudo sai em `web/release`. Sem um Mac, o workflow `.github/workflows/installers.yml` faz o `.dmg` no GitHub, depois da release criada:
+Tudo sai em `web/release`. Com a release criada, o workflow `.github/workflows/installers.yml` testa o `.exe` num Windows do GitHub e tenta fazer o `.dmg`, o que ainda não foi concluído nenhuma vez:
 
 ```bash
 gh release create v0.4.0 --draft web/release/rise-of-empires[-_]0.4.0*.{deb,AppImage,exe,apk}
