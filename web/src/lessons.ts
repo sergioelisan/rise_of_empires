@@ -354,7 +354,7 @@ export const LESSON_GROUPS: { title: string; lessons: Lesson[] }[] = [
           },
           {
             title: "Erga outro Mercado",
-            text: "Você pode ter um por cidade. Faça o segundo na outra cidade, no lugar marcado.",
+            text: "Só cabe um em cada cidade. Faça o segundo na outra cidade, no lugar marcado.",
             point: ["market"],
             spot: plot("market", "market", 1),
             done: built("market", 2),
@@ -390,6 +390,11 @@ export const LESSON_GROUPS: { title: string; lessons: Lesson[] }[] = [
             text: "Os outros Mercados também podem criar a sua, e cada um só melhora com as visitas da própria carruagem.",
           },
           {
+            title: "Compre e venda recursos",
+            text: "Com um Mercado selecionado, troque Riqueza por Alimento, Madeira ou Ferro, de 100 em 100, ou o contrário. Cada compra sobe o preço, e cada venda o baixa, para todos os impérios. Com o tempo, ele volta ao normal.",
+            spot: at("market"),
+          },
+          {
             title: "Proteja as rotas",
             text: "Se a carruagem for destruída, a renda dos destinos dela acaba. Se receber outra ordem, a renda para até você selecioná-la e usar Retomar rota.",
           },
@@ -420,7 +425,7 @@ export const LESSON_GROUPS: { title: string; lessons: Lesson[] }[] = [
           },
           {
             title: "Erga o Fórum",
-            text: "Outra construção principal: um mercado para 6 pessoas, que ainda dá +15% de coleta de todos os recursos.",
+            text: "Outra construção principal: um mercado para 6 pessoas, que ainda dá +15% de coleta de todos os recursos. Ele fica no lugar do Mercado da cidade, se houver um. A Grande Biblioteca, o Templo Supremo e a Academia fazem o mesmo.",
             point: ["forum"],
             done: built("forum"),
           },

@@ -2,7 +2,8 @@
 
 import * as THREE from "three";
 import { isMilitary, TERRAIN, type Game } from "./game";
-import { bindGestures, touchScreen, type Point } from "./touch";
+import { h, setText } from "./dom";
+import { bindGestures, hint, touchScreen, type Point } from "./touch";
 import type { Building, Tile, Unit } from "./types";
 
 /** Quem escreve num campo, ou busca pela letra numa lista, não aciona os atalhos. Nos controles de volume não se escreve. */
@@ -127,6 +128,8 @@ export function createInput(
     new THREE.MeshBasicMaterial({ color, opacity, transparent: true, depthWrite: false });
   const valid = flat("#2ee057", 0.5);
   const invalid = flat("#eb332e", 0.52);
+  const repeated = flat("#ffd91a", 0.82);
+  repeated.toneMapped = false; // senão o amarelo vira ocre e some na grama
   const ghost = new THREE.Mesh(new THREE.BoxGeometry(1, 0.35, 1), valid);
   ghost.visible = false;
   ghost.renderOrder = 4;
@@ -141,6 +144,13 @@ export function createInput(
   box.className = "selection-box";
   box.hidden = true;
   ui.append(box);
+
+  /** Aviso preso ao lugar em que se tentou erguer uma construção que a cidade já tem. */
+  const spotTitle = h("strong");
+  const spotBody = h("p");
+  const spotTip = h("div.spot-tip.paper", { role: "status", hidden: true }, spotTitle, spotBody);
+  ui.append(spotTip);
+  let warning: { x: number; z: number; footprint: number; until: number } | null = null;
 
   let cursor: THREE.Vector2 | null = null;
   let dragStart: THREE.Vector2 | null = null;
@@ -305,7 +315,10 @@ export function createInput(
     const spot = placement();
     if (!spot || !game.placing) return;
     const { kind, wonder } = game.placing;
-    if (!game.canPlace(kind, spot.origin, wonder)) return;
+    const found = game.placementAt(kind, spot.origin, wonder);
+    warning = null;
+    if (found.state === "repeated") warnRepeated(spot, game.repeatedText(kind, spot.origin, found));
+    if (found.state !== "free") return;
     const citizens = game.snap.units.filter((u) => u.owner === game.localPlayer && u.class === "Citizen");
     let builders = citizens.filter((u) => game.selectedUnits.includes(u.id));
     if (!builders.length) {
@@ -323,6 +336,27 @@ export function createInput(
     if (!keepPlacing) game.placing = null;
   }
 
+  function warnRepeated({ origin: [x, z], footprint }: { origin: Tile; footprint: number }, [title, body]: [string, string]): void {
+    setText(spotTitle, title);
+    setText(spotBody, hint(body));
+    warning = { x: x + footprint / 2, z: z + footprint / 2, footprint, until: performance.now() + 4500 };
+  }
+
+  /** O aviso acompanha o lugar enquanto a câmera se move, sem sair da tela. */
+  function updateWarning(): void {
+    if (warning && (performance.now() > warning.until || !game.placing || game.mode !== "playing")) warning = null;
+    spotTip.hidden = !warning;
+    if (!warning) return;
+    const { x, z, footprint } = warning;
+    const at = toScreen(x, game.heightAt(x, z), z);
+    const reach = toScreen(x + footprint / 2, game.heightAt(x, z), z - footprint / 2).distanceTo(at);
+    const [width, height] = [spotTip.offsetWidth, spotTip.offsetHeight];
+    const left = clamp(at.x - width / 2, 8, Math.max(8, canvas.clientWidth - width - 8));
+    const above = at.y - reach - height - 8;
+    const top = above >= 60 ? above : at.y + reach + 8;
+    spotTip.style.transform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`;
+  }
+
   function updateGhost(): void {
     const spot = game.mode === "playing" && game.placing ? placement() : null;
     ghost.visible = spot !== null;
@@ -334,7 +368,7 @@ export function createInput(
     const key = `${x}:${z}:${game.placing!.kind}:${game.placing!.wonder}:${game.snap.tick}`;
     if (key === ghostKey) return;
     ghostKey = key;
-    ghost.material = game.canPlace(game.placing!.kind, spot.origin, game.placing!.wonder) ? valid : invalid;
+    ghost.material = { free: valid, repeated, blocked: invalid }[game.placementAt(game.placing!.kind, spot.origin, game.placing!.wonder).state];
     const [cx, cz] = [x + footprint / 2, z + footprint / 2];
     ghost.position.set(cx, game.heightAt(cx, cz) + 0.22, cz);
     ghost.scale.set(footprint * 0.96, 1, footprint * 0.96);
@@ -676,7 +710,7 @@ export function createInput(
     confirmPlacing(): void {
       const area = placement();
       if (!area || !game.placing) return;
-      if (game.canPlace(game.placing.kind, area.origin, game.placing.wonder)) construct(game.queueing);
+      if (game.placementAt(game.placing.kind, area.origin, game.placing.wonder).state !== "blocked") construct(game.queueing);
       else game.showToast("Aí não dá: leve a marca até um lugar em que ela fique verde.");
     },
     update(dt: number): void {
@@ -686,6 +720,7 @@ export function createInput(
       else if (touchScreen) spotTile ??= tileUnder(new THREE.Vector2(canvas.clientWidth / 2, canvas.clientHeight * 0.4));
       game.hoveredTile = cursor ? tileUnder(cursor) : spotTile;
       updateGhost();
+      updateWarning();
       box.hidden = !(dragStart && cursor && dragStart.distanceTo(cursor) > 6);
       if (!box.hidden) {
         const [a, b] = [dragStart!, cursor!];

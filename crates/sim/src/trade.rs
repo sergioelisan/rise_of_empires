@@ -61,6 +61,20 @@ impl TradeRoute {
         Self { home, target: None, returning: false, visited: Vec::new() }
     }
 
+    /// O mercado `old` deu lugar a `new`, na mesma cidade: a rota segue como estava.
+    pub(crate) fn moveMarket(&mut self, old: BuildingId, new: BuildingId) {
+        if self.home == old {
+            self.home = new;
+        }
+        if self.target == Some(old) {
+            self.target = Some(new);
+        }
+        if self.visited.contains(&old) {
+            self.visited.retain(|&m| m != old);
+            self.visit(new);
+        }
+    }
+
     fn visit(&mut self, market: BuildingId) {
         if let Err(at) = self.visited.binary_search(&market) {
             self.visited.insert(at, market);
@@ -133,7 +147,7 @@ impl SimWorld {
         owner == other
     }
 
-    fn market(&self, id: BuildingId) -> Option<&Building> {
+    pub(crate) fn market(&self, id: BuildingId) -> Option<&Building> {
         self.building(id).filter(|b| b.isActive() && self.data.jobOf(&b.kind) == MARKET)
     }
 

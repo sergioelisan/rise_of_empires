@@ -2,12 +2,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::combat::canCaptureCities;
 use crate::command::{Command, PlayerId, SiteId, UnitId};
-use crate::data::{FormationKind, LIBRARY, MovementDomain, ResourceKind, TechEffect, UnitClass};
+use crate::data::{FormationKind, LIBRARY, MovementDomain, ResourceBundle, ResourceKind, TechEffect, UnitClass};
 use crate::map::{SiteKind, TerrainType};
 use crate::math::{Fx, Vec2Fx};
 use crate::sites::{Site, TOWN_RADIUS};
-use crate::territory::City;
-use crate::world::{SimWorld, Unit, UnitOrder};
+use crate::world::{Building, SimWorld, Unit, UnitOrder};
 
 /// Nível de dificuldade da IA determinística (gera exclusivamente `Command`s).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -432,18 +431,17 @@ pub fn decideAiCommands(world: &SimWorld, pid: PlayerId, diff: AiDifficulty) -> 
             let nextPrincipal = ["forum", "grand_library", "supreme_temple", "academy"].into_iter().find(|&k| {
                 world.buildingCountOfKind(pid, k) == 0 && world.data.building(k).is_some_and(|d| d.minAge <= player.age)
             });
+            // A principal conta como a comum cujo lugar ela ocupa.
             let countKind = |k: &str| {
-                world.buildings.iter().filter(|b| b.owner == pid && b.kind == k).count()
+                let isKind = |b: &&Building| {
+                    b.kind == k || !b.disabled && world.data.building(&b.kind).is_some_and(|d| d.replaces.as_deref() == Some(k))
+                };
+                world.buildings.iter().filter(|b| b.owner == pid).filter(isKind).count()
             };
             let capitalTile = myCities[0].centerTile;
-            let hasMarket = |city: &City| {
-                world.buildings.iter().any(|b| {
-                    b.owner == pid && b.kind == "market" && world.nearestCity(pid, b.centerTile()).is_some_and(|c| c.id == city.id)
-                })
-            };
             let marketCity = || {
                 let missing = wantsWealth && countKind("market") < myCities.len();
-                myCities.iter().find(|c| missing && !hasMarket(c))
+                myCities.iter().find(|c| missing && world.cityQuota(c, "market").is_some_and(|q| q.hasRoom()))
             };
             // As cidades se revezam nas fazendas; a que já tem quantas sustenta passa a vez.
             let farmCity = (0..myCities.len())
@@ -554,6 +552,8 @@ pub fn decideAiCommands(world: &SimWorld, pid: PlayerId, diff: AiDifficulty) -> 
         }
     }
 
+    out.extend(tradeSurplus(world, pid, &spent));
+
     // 5. Defesa ativa: se houver inimigo dentro do território da IA, ou perto de uma carruagem de comércio
     // dela, envia tropas ociosas para defender.
     let intruder = world.units.iter().find(|u| {
@@ -658,6 +658,23 @@ pub fn decideAiCommands(world: &SimWorld, pid: PlayerId, diff: AiDifficulty) -> 
     }
 
     out
+}
+
+/// Um lote por decisão, no mercado: compra o que está em falta quando sobra Riqueza ou vende o que sobra quando
+/// ela falta. `left` é o que resta depois dos gastos do tick.
+fn tradeSurplus(world: &SimWorld, pid: PlayerId, left: &ResourceBundle) -> Option<Command> {
+    /// Abaixo de `SHORT`, o recurso trava as obras; acima de `PLENTY`, nada o consome.
+    const SHORT: i32 = 100;
+    const PLENTY: i32 = 600;
+    /// Riqueza que a IA guarda para cidades, pesquisas e Mercadores.
+    const RESERVE: i32 = 250;
+    let market = world.buildings.iter().find(|b| world.canExchangeAt(pid, b.id))?.id;
+    let quotes = world.quotes();
+    let deal = |resource, buy| Command::Exchange { owner: pid, building: market, resource, buy };
+    let scarce = quotes.iter().filter(|q| left.get(q.resource) < SHORT && q.pct <= 150 && left.wealth >= RESERVE + q.buy);
+    let extra = quotes.iter().filter(|q| left.get(q.resource) > PLENTY && q.pct >= 60 && left.wealth < RESERVE);
+    scarce.min_by_key(|q| (left.get(q.resource), q.resource)).map(|q| deal(q.resource, true))
+        .or_else(|| extra.max_by_key(|q| (left.get(q.resource), q.resource)).map(|q| deal(q.resource, false)))
 }
 
 /// Recursos exclusivos livres para onde nenhum Mercador da IA vai ainda, do mais próximo ao mais distante. Os que
@@ -887,7 +904,7 @@ pub(crate) fn findAiPlacementTile(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::{GameData, ResourceBundle};
+    use crate::data::GameData;
     use crate::map::MapGrid;
     use crate::save::{deserializeWorld, serializeWorld};
 

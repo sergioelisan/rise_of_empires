@@ -7,7 +7,7 @@ import * as platform from "./platform";
 import type {
   BuildingDef, Climate, MapOptions,
   Building, Campaign, City, Command, Difficulty, Formation, GameData, HudInfo, MapKind, MapPreview, MapSize, NationDef, Stance,
-  Boon, CitySize, Player, Quota, Road, Site, Street, Snapshot, Tile, Unit,
+  Boon, CitySize, Placement, Player, Quota, Road, Site, Street, Snapshot, Tile, Unit,
 } from "./types";
 import { hint, touchScreen } from "./touch";
 import { loadWasm } from "./wasm.js";
@@ -390,6 +390,35 @@ export class Game {
 
   canPlace(kind: string, tile: Tile, wonder: string | null): boolean {
     return this.sim.call("canPlace", { player: this.localPlayer, kind, tile, wonder });
+  }
+  /** Como `canPlace`, mas separa a construção repetida dos outros impedimentos. */
+  placementAt(kind: string, tile: Tile, wonder: string | null): Placement {
+    return this.sim.call("placement", { player: this.localPlayer, kind, tile, wonder });
+  }
+  /** Título e texto do aviso de construção repetida em `tile`, o canto dela. */
+  repeatedText(kind: string, tile: Tile, placement: Placement): [string, string] {
+    const def = this.buildingDef(kind);
+    const name = this.buildingName(kind);
+    const half = Math.floor((def?.footprint ?? 0) / 2);
+    const by = placement.by === null ? undefined : this.building(placement.by);
+    const there: Tile = by ? [by.tile[0] + Math.floor(by.footprint / 2), by.tile[1] + Math.floor(by.footprint / 2)] : [tile[0] + half, tile[1] + half];
+    const city = this.cityOf(there)?.name ?? "Seu império";
+    if (def?.isPrincipal) return ["Já existe no império", `${city} já tem esta construção: ${name}. O império só pode ter uma.`];
+    if (by && by.kind !== kind) {
+      return ["Lugar ocupado", `${city} já tem: ${this.buildingName(by.kind)}, que ocupa o lugar desta construção (${name}). Para erguer outra, escolha ou funde outra cidade.`];
+    }
+    const quota = this.quota(kind, there);
+    if (def?.maxPerCity === null && quota && quota.limit > 1) {
+      const size = this.cityOf(there)?.size ?? 0;
+      const grows = size < this.citySizes.length - 1 ? " Erga tipos diferentes de construção para o centro crescer, ou escolha outra cidade." : " Escolha outra cidade.";
+      return ["Limite da cidade", `${city} já tem ${quota.owned} de ${quota.limit} construções deste tipo: ${name}.${grows}`];
+    }
+    return ["Já existe na cidade", `${city} já tem esta construção: ${name}. Para erguer outra, escolha ou funde outra cidade.`];
+  }
+  /** A cidade nossa a que um lugar pertence: a mais próxima. */
+  cityOf([x, y]: Tile): City | undefined {
+    const away = (c: City) => (c.tile[0] - x) ** 2 + (c.tile[1] - y) ** 2;
+    return this.snap.cities.filter((c) => c.owner === this.localPlayer).sort((a, b) => away(a) - away(b) || a.id - b.id)[0];
   }
   /** Rendimento, em %, dos trabalhadores de uma construção nossa centrada em `center`. */
   efficiency(kind: string, center: Tile): number {

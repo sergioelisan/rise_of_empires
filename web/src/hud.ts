@@ -204,11 +204,19 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
   };
   /** Quantas do tipo a cidade do lugar apontado já tem, enquanto se escolhe onde construir. */
   const quotaText = (kind: string, tile: [number, number]) => {
-    const quota = game.quota(kind, tile);
+    const sized = SIZED.find(([id]) => id === kind);
+    const quota = sized && game.quota(kind, tile);
     const city = game.snap.cities.find((c) => c.id === quota?.city);
     if (!quota || !city) return "";
-    return `${city.name}, centro ${game.citySizes[city.size].name}: ${quota.owned}/${quota.limit} ${SIZED.find(([id]) => id === kind)?.[2]}` +
+    return `${city.name}, centro ${game.citySizes[city.size].name}: ${quota.owned}/${quota.limit} ${sized?.[2]}` +
       (quota.owned < quota.limit ? ".\n" : ". Cheia!\n");
+  };
+  /** Que construção comum da cidade do lugar apontado sai quando a principal ficar pronta. */
+  const replacedText = (def: BuildingDef | undefined, tile: [number, number]) => {
+    const city = def?.replaces && game.cityOf(tile);
+    const old = city && game.snap.buildings.find((b) => b.owner === game.localPlayer && b.kind === def.replaces &&
+      game.cityOf([b.tile[0] + Math.floor(b.footprint / 2), b.tile[1] + Math.floor(b.footprint / 2)])?.id === city.id);
+    return old ? `Em ${city.name}, fica no lugar de: ${buildingName(old.kind, null)}.\n` : "";
   };
   /** Do Centro Urbano: o tamanho e quantos tipos de construção a cidade tem, dos que faltam para crescer. */
   const cityText = ({ size, kinds }: City) => {
@@ -432,7 +440,7 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
       const def = game.data.buildings.find((d) => d.id === placing.kind);
       const free = def && !def.requiresBorder;
       const output = free && game.hoveredTile ? `\n${yieldText(game.efficiency(placing.kind, game.hoveredTile))}.` : "";
-      const quota = game.hoveredTile ? quotaText(placing.kind, game.hoveredTile) : "";
+      const quota = game.hoveredTile ? quotaText(placing.kind, game.hoveredTile) + replacedText(def, game.hoveredTile) : "";
       return [`Construir ${buildingName(placing.kind, placing.wonder)}`,
         `${def?.requiresMountain ? "Só ao pé de uma montanha. " : def?.requiresForest ? "Só na borda de uma floresta. " : ""}${quota}${slots}Clique onde a marca ficar verde. O botão direito ou Esc cancela.${output}`];
     }
@@ -579,6 +587,38 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
       });
   }
 
+  /** Comprar e vender cada recurso por Riqueza, um embaixo do outro. A seta diz se o preço está acima ou abaixo do normal. */
+  function exchangeButtons(b: Building, { exchange }: HudInfo): HTMLElement[] {
+    if (!exchange) return [];
+    const { lot, goods } = exchange;
+    const { resources } = game.me;
+    return goods.flatMap(({ resource, pct, buy, sell }) => [true, false].map((buying) => {
+      const key = resource.toLowerCase() as ResourceKey;
+      const name = RESOURCES.find(([id]) => id === key)![1];
+      const price = buying ? buy : sell;
+      const poor = buying ? resources.wealth < buy : resources[key] < lot;
+      const verb = buying ? "Comprar" : "Vender";
+      const trend = pct === 100 ? "normal" : `${Math.abs(pct - 100)}% ${pct > 100 ? "acima" : "abaixo"} do normal`;
+      return button(verb, (e) => {
+        // A simulação aceita só os que os recursos pagam, cada um pelo preço que o anterior deixou.
+        for (let i = 0; i < (e.shiftKey || game.queueing ? 5 : 1); i++) {
+          game.issue({ Exchange: { owner: game.localPlayer, building: b.id, resource, buy: buying } });
+        }
+        game.playSound("order");
+      }, {
+        icon: iconUrl(key), disabled: poor,
+        note: h("span.price", {}, h("img", { src: iconUrl("wealth"), alt: "Riqueza" }), `${buying ? "−" : "+"}${price}`,
+          pct !== 100 && h("i", {}, pct > 100 ? "▲" : "▼")),
+        tip: {
+          title: `${verb} ${lot} de ${name}`,
+          body: `${buying ? "Custa" : "Rende"} ${price} de Riqueza. Preço ${trend}.\n` +
+            `Cada compra sobe o preço, e cada venda o baixa, para todos os impérios. Com o tempo, ele volta ao normal.\n` +
+            (poor ? buying ? "Riqueza insuficiente." : `Você tem menos de ${lot} de ${name}.` : `${touchScreen ? "Com ×5 ligado" : "Shift + clique"}: ${verb.toLowerCase()} 5 vezes.`),
+        },
+      });
+    }));
+  }
+
   /** Um por destino do mercado, com o que rende: clicar vai até a carruagem, se ela estiver a caminho dele, ou até o destino. */
   function routeButtons(hud: HudInfo): HTMLElement[] {
     const { wagon = null, destinations = [] } = hud.trade ?? {};
@@ -684,7 +724,9 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
       : "Trabalhadores: nenhum (estrutura militar ou cívica)";
     const lines = [def.description, workers];
     if (def.maxPerCity !== null && limit !== null) {
-      lines.push(`Limite: ${def.maxPerCity} por cidade (atual: ${owned}/${limit}; funde mais cidades para ampliar)`);
+      const principal = game.data.buildings.find((d) => d.replaces === def.id);
+      lines.push(`Limite: ${def.maxPerCity} por cidade (atual: ${owned}/${limit}; funde mais cidades para ampliar).` +
+        (principal ? ` Não cabe na cidade em que está: ${buildingName(principal.id, null)}.` : ""));
     }
     if (def.maxPerCity === null && limit !== null && !def.isPrincipal) {
       const sizes = game.citySizes.map((s) => `${s.limits[def.id]} no ${s.name}`).join(", ");
@@ -695,6 +737,9 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
     if (def.isPrincipal) {
       if (!def.maxWorkers) lines.pop();
       lines.push(`Única no império: para mudá-la de cidade, demola a atual. Se a cidade for conquistada, ela fica desativada. Requisito: dentro do alcance de uma cidade sua.`);
+      if (def.replaces) {
+        lines.push(`Ocupa o lugar da construção comum da cidade (${buildingName(def.replaces, null)}). Se já houver uma, ela sai quando esta fica pronta, e o que estava nela passa para cá.`);
+      }
     }
     if (def.isCityCenter) {
       lines.push(`Cresce com os tipos diferentes de construção da cidade: ${game.citySizes.slice(1).map((s) => `${s.name} com ${s.minKinds}`).join(", ")}.`);
@@ -715,7 +760,7 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
       icon: iconUrl(def.id),
       badge: limit === null ? undefined : `${owned}/${limit}`,
       active: game.placing?.kind === def.id,
-      disabled: full || (limit !== null && owned >= limit) || !canAfford(game.me.resources, def.cost),
+      disabled: full || (def.isPrincipal && owned > 0) || !canAfford(game.me.resources, def.cost),
       tip: { title: name, cost: costChips(def.cost), body: lines.join("\n") },
     });
   }
@@ -828,6 +873,7 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
       if (b.disabled) return orders("reactivation.cards", "Construção desativada", reactivationButtons(b, hud));
       return [
         ...orders("training.cards", "Criação de unidades", trainButtons(b, hud)),
+        ...orders("exchange", `Compra e venda, de ${hud.exchange?.lot} em ${hud.exchange?.lot}`, exchangeButtons(b, hud)),
         ...orders("routes.cards", "Rotas de comércio", routeButtons(hud)),
         ...orders("ruler.cards", "No trono", rulerButtons(b, hud)),
         ...orders("rally.cards", "Encontro automático", autoRallyButtons(b)),
@@ -1046,7 +1092,7 @@ export function createHud(game: Game, ui: HTMLElement, minimap: HTMLElement, sel
     const classes = new Set(selectedUnits().map((u) => u.class === "Citizen" ? "Citizen" : u.route ? `Trade ${u.route.trading}` : ""));
     const newActionKey = JSON.stringify([
       game.worldId, game.selectedBuilding, game.site?.id, game.site?.holder, game.rulerOf(game.localPlayer)?.id, game.building(game.selectedBuilding ?? -1)?.complete, game.building(game.selectedBuilding ?? -1)?.disabled, hud.reactivation, Boolean(game.building(game.selectedBuilding ?? -1)?.demolition), [...classes], game.me.age, game.formation, game.commandMode, game.exploring, game.stances,
-      game.placing, hud.buildings, hud.unitLimits, hud.trade,  hud.command, selectedUnits().some((u) => game.isGeneral(u)), affordable,
+      game.placing, hud.buildings, hud.unitLimits, hud.trade, hud.exchange, hud.exchange && [game.me.resources.wealth, ...hud.exchange.goods.map((g) => game.me.resources[g.resource.toLowerCase() as ResourceKey] >= hud!.exchange!.lot)], hud.command, selectedUnits().some((u) => game.isGeneral(u)), affordable,
       game.building(game.selectedBuilding ?? -1)?.autoRally, game.selectedBuilding !== null && AUTO_RALLIES.map(([kind]) => [freeJobs(kind), cityQuota(kind)]),
       game.researchBuilding && [hud.techs, hud.canAdvance, hud.ageCost, game.me.techs, game.snap.buildings.map((b) => b.research.map((r) => r.kind))],
     ]);

@@ -119,6 +119,7 @@ enum Request {
         building: Option<BuildingId>,
     },
     CanPlace { player: PlayerId, kind: String, tile: (u32, u32), wonder: Option<String> },
+    Placement { player: PlayerId, kind: String, tile: (u32, u32), wonder: Option<String> },
     WorkerSlots { kind: String, tile: (u32, u32), footprint: u32 },
     Efficiency { player: PlayerId, kind: String, center: (u32, u32) },
     Streets,
@@ -226,6 +227,9 @@ impl Game {
             Request::Hud { player, building } => view::hud(self.world()?, player, building),
             Request::CanPlace { player, kind, tile, wonder } => {
                 json!(self.world()?.canPlaceBuilding(player, &kind, tile, wonder.as_deref()))
+            }
+            Request::Placement { player, kind, tile, wonder } => {
+                view::placement(self.world()?, player, &kind, tile, wonder.as_deref())
             }
             Request::WorkerSlots { kind, tile, footprint } => {
                 json!(self.world()?.computeWorkerSlots(&kind, tile, footprint))

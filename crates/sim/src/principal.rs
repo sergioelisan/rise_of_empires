@@ -1,10 +1,12 @@
 //! Construções principais: Palácio Imperial, Fórum, Grande Biblioteca, Templo Supremo e Academia. Cada
 //! império só tem uma ativa de cada. Quando a cidade de uma é conquistada, ela muda de mãos desativada, e
 //! o novo dono só pode reativá-la se não tiver outra igual.
+//!
+//! O Fórum, a Grande Biblioteca, o Templo Supremo e a Academia ocupam o lugar da construção comum da cidade.
 
 use crate::command::{BuildingId, PlayerId};
 use crate::data::ResourceBundle;
-use crate::world::{Building, SimWorld};
+use crate::world::{Building, SimWorld, UnitOrder};
 
 /// Desconto para reativar uma construção principal em vez de erguer outra, em %.
 const REACTIVATION_DISCOUNT_PCT: i32 = 50;
@@ -38,7 +40,47 @@ impl SimWorld {
         if let Ok(i) = self.buildings.binary_search_by_key(&building, |b| b.id) {
             self.buildings[i].disabled = false;
         }
+        self.replaceCommon(building);
         self.recomputeTerritory();
+    }
+
+    /// Tira da cidade a construção comum cujo lugar a principal `new` ocupa. Quem trabalhava nela, as filas e as
+    /// carruagens passam para a principal.
+    pub(crate) fn replaceCommon(&mut self, new: BuildingId) {
+        let Some(principal) = self.building(new).filter(|b| b.isActive()).cloned() else { return };
+        let old = self.replacedBy(&principal);
+        if old.is_empty() {
+            return;
+        }
+        let resource = self.data.building(&principal.kind).and_then(|d| d.producesResource);
+        for &id in &old {
+            let Some(common) = self.building(id).cloned() else { continue };
+            if let Ok(i) = self.buildings.binary_search_by_key(&new, |b| b.id) {
+                let b = &mut self.buildings[i];
+                b.trainQueue.extend(common.trainQueue);
+                b.researchQueue.extend(common.researchQueue);
+                b.rallyPoint = b.rallyPoint.or(common.rallyPoint);
+            }
+            for i in 0..self.units.len() {
+                if let Some(route) = &mut self.units[i].route {
+                    route.moveMarket(id, new);
+                }
+                if !matches!(self.units[i].order, UnitOrder::Gather { building: Some(b), .. } if b == id) {
+                    continue;
+                }
+                let hasSlot = self.buildingAssignedWorkers(new) < principal.workerSlots;
+                self.units[i].returningToDropoff = false;
+                self.units[i].workCycle = 0;
+                self.units[i].order = match resource.filter(|_| hasSlot) {
+                    Some(resource) => {
+                        let tile = self.workTileFor(&principal, &self.claimedHarvestTiles(principal.owner));
+                        UnitOrder::Gather { resource, tile, building: Some(new) }
+                    }
+                    None => UnitOrder::Idle,
+                };
+            }
+        }
+        self.removeBuildings(&old);
     }
 
     /// Anota em cada jogador as principais ativas dele e, se mudaram, refaz a vida e o ataque das unidades.
@@ -78,6 +120,7 @@ impl SimWorld {
 #[cfg(test)]
 mod tests {
     use crate::ai::AiDifficulty;
+    use crate::city::Placement;
     use crate::command::{BuildingId, CityId, Command, PlayerId, UnitId};
     use crate::data::{GameData, LIBRARY, ResourceBundle, ResourceKind};
     use crate::map::MapGrid;
@@ -157,6 +200,76 @@ mod tests {
             let loaded = deserializeWorld(&serializeWorld(&world).unwrap(), GameData::loadDefault()).unwrap();
             assert_eq!(loaded.player(FOE).unwrap().principals, [kind], "refeito ao carregar");
         }
+    }
+
+    #[test]
+    fn principalsTakeThePlaceOfTheCommonBuilding() {
+        for (kind, common) in [("forum", "market"), ("grand_library", "archive"), ("supreme_temple", "temple"), ("academy", "library")] {
+            let mut world = richMatch();
+            world.units.retain(|u| u.owner != ME);
+            world.buildings.retain(|b| b.owner != ME || b.kind != common);
+            let city = world.cities[0].id;
+            let second = secondCity(&mut world);
+            let old = raise(&mut world, ME, city, common, (-6, 4));
+            let other = raise(&mut world, ME, second, common, (4, 4));
+            let (x, y) = world.city(city).unwrap().centerTile;
+            let (place, spot) = ((x + 5, y + 4), (x - 6, y - 6));
+
+            let slots = world.building(old).unwrap().workerSlots;
+            let staff: Vec<UnitId> =
+                (0..slots).map(|i| world.spawnUnitInternal(ME, "citizen", Vec2Fx::tileCenter(x - 6 + i, y + 8))).collect();
+            let tile = world.building(old).unwrap().centerTile();
+            world.step(&[Command::GatherAt { owner: ME, units: staff.clone(), tile }]);
+            let research = ["archive", "temple"].contains(&common).then(|| {
+                let tech = world.data.techs.iter().find(|t| world.canResearchTech(ME, old, &t.id)).unwrap().id.clone();
+                world.step(&[Command::ResearchTech { owner: ME, building: old, techId: tech.clone() }]);
+                assert_eq!(world.building(old).unwrap().researchQueue.len(), 1);
+                tech
+            });
+
+            let builder = world.spawnUnitInternal(ME, "citizen", Vec2Fx::tileCenter(x + 4, y + 8));
+            world.step(&[Command::ConstructBuilding { owner: ME, builders: vec![builder], kind: kind.into(), tile: place, wonderId: None }]);
+            let new = world.buildings.iter().find(|b| b.owner == ME && b.kind == kind).expect("em obras").id;
+            assert!(world.building(old).is_some(), "{kind}: a comum funciona durante a obra");
+            assert_eq!(world.placementAt(ME, common, spot, None), Placement::Repeated { by: Some(new) }, "{kind}: em obras");
+            assert_eq!(world.empireQuota(ME, common), Some((2, false)));
+            let required = world.building(new).unwrap().buildRequired;
+            world.buildings.iter_mut().find(|b| b.id == new).unwrap().buildProgress = required - 1;
+            for _ in 0..200 {
+                world.step(&[]);
+                if world.building(new).unwrap().isComplete() {
+                    break;
+                }
+            }
+
+            assert!(world.building(old).is_none() && world.building(other).is_some(), "{kind}: só a da cidade sai");
+            for &u in &staff {
+                assert!(matches!(world.unit(u).unwrap().order, UnitOrder::Gather { building: Some(b), .. } if b == new), "{kind}");
+            }
+            if let Some(tech) = research {
+                assert!(world.building(new).unwrap().researchQueue.iter().any(|r| r.id == tech), "{kind}: a pesquisa continua");
+            }
+            assert_eq!(world.placementAt(ME, common, spot, None), Placement::Repeated { by: Some(new) }, "{kind}: pronta");
+            assert_eq!(world.empireQuota(ME, common), Some((1, false)));
+            world.removeBuildings(&[new]);
+            assert!(world.canPlaceBuilding(ME, common, spot, None), "{kind}: sem ela, a comum volta a caber");
+        }
+    }
+
+    #[test]
+    fn reactivatedPrincipalsAlsoTakeThePlace() {
+        let mut world = richMatch();
+        let city = world.cities[0].id;
+        let forum = raise(&mut world, ME, city, "forum", (5, 4));
+        world.buildings.iter_mut().find(|b| b.id == forum).unwrap().disabled = true;
+        let (x, y) = world.cities[0].centerTile;
+        assert!(world.canPlaceBuilding(ME, "market", (x - 6, y + 4), None), "desativado, não ocupa o lugar");
+        let market = raise(&mut world, ME, city, "market", (-6, 4));
+        world.step(&[Command::TrainUnit { owner: ME, building: market, unitKind: "trade_wagon".into() }]);
+        let queued = world.building(market).unwrap().trainQueue.len();
+        world.step(&[Command::Reactivate { owner: ME, building: forum }]);
+        assert!(world.building(market).is_none());
+        assert_eq!(world.building(forum).unwrap().trainQueue.len(), queued);
     }
 
     #[test]

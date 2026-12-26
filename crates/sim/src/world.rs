@@ -14,6 +14,7 @@ use crate::data::{
     BuildingDef, CommandAura, EmpireBonus, FormationKind, GameData, LIBRARY, MovementDomain, NationDef, ResourceBundle, ResourceKind, TechEffect,
     UnitClass, UnitDef,
 };
+use crate::exchange::Prices;
 use crate::formation::{Role, battleOrder, looseSpots};
 use crate::map::{MapGrid, TerrainType};
 use crate::mapgen::capitalAnchors;
@@ -654,6 +655,9 @@ pub struct SimWorld {
     pub territory: TerritoryMap,
     pub combatEvents: Vec<CombatEvent>,
     pub winner: Option<PlayerId>,
+    /// Preços da compra e venda nos mercados, os mesmos para todos.
+    #[serde(default)]
+    pub prices: Prices,
     /// Estradas que as carruagens de comércio abriram.
     #[serde(default)]
     pub roads: Vec<Road>,
@@ -707,6 +711,7 @@ impl SimWorld {
             territory: TerritoryMap::new(w, h),
             combatEvents: Vec::new(),
             winner: None,
+            prices: Prices::default(),
             roads: Vec::new(),
             sites: Vec::new(),
             roadVersion: 0,
@@ -889,9 +894,7 @@ impl SimWorld {
         if def.isPrincipal {
             return Some(1);
         }
-        let Some(maxPerCity) = def.maxPerCity else { return self.empireQuota(owner, kind).map(|(limit, _)| limit) };
-        let cities = self.cityCount(owner).max(1) as u32;
-        Some(maxPerCity * cities)
+        self.empireQuota(owner, kind).map(|(limit, _)| limit)
     }
 
     /// Quantas unidades deste tipo o jogador pode ter, pelas construções prontas que as treinam.
@@ -1121,16 +1124,26 @@ impl SimWorld {
         tile: (u32, u32),
         wonderId: Option<&str>,
     ) -> bool {
+        self.allowsBuilding(owner, kind, tile, wonderId, true)
+    }
+
+    /// O mesmo que `canPlaceBuilding`; sem `counting`, ignora quantas do tipo a cidade e o império já têm.
+    pub(crate) fn allowsBuilding(
+        &self,
+        owner: PlayerId,
+        kind: &str,
+        tile: (u32, u32),
+        wonderId: Option<&str>,
+        counting: bool,
+    ) -> bool {
         let Some(player) = self.player(owner) else { return false };
         let Some(def) = self.data.building(kind) else { return false };
         if player.age < def.minAge || def.byMerchant {
             return false;
         }
-        // As que dependem do tamanho da cidade são conferidas adiante, na cidade do lugar.
-        if let Some(limit) = self.buildingLimitFor(owner, kind).filter(|_| def.isPrincipal || def.maxPerCity.is_some()) {
-            if self.buildingCountOfKind(owner, kind) >= limit {
-                return false;
-            }
+        // Os limites de cada cidade são conferidos adiante, na cidade do lugar.
+        if counting && def.isPrincipal && self.buildingCountOfKind(owner, kind) > 0 {
+            return false;
         }
         if def.isWonder {
             let Some(wId) = wonderId else { return false };
@@ -1153,7 +1166,7 @@ impl SimWorld {
 
         let centerTile = (tile.0 + def.footprint / 2, tile.1 + def.footprint / 2);
         let tileOwner = self.territory.ownerAtTile(centerTile.0, centerTile.1);
-        if self.quotaAt(owner, kind, centerTile).is_some_and(|(_, quota)| !quota.hasRoom()) {
+        if counting && self.quotaAt(owner, kind, centerTile).is_some_and(|(_, quota)| !quota.hasRoom()) {
             return false;
         }
         let landfall = def.isCityCenter && self.isLandfall(owner, tile, def.footprint);
@@ -1167,19 +1180,6 @@ impl SimWorld {
                 self.territory.ownerAtTile(tx, ty).is_some_and(|o| o != owner)
             });
             if foreign {
-                return false;
-            }
-        }
-        if def.boosts.is_some() || def.cityRadiusBonus > 0 {
-            // Uma por cidade de verdade: a segunda não somaria nada.
-            let city = self.nearestCity(owner, centerTile).map(|c| c.id);
-            let repeated = self.buildings.iter().any(|b| {
-                b.owner == owner
-                    && b.kind == kind
-                    && !b.disabled
-                    && self.nearestCity(owner, b.centerTile()).map(|c| c.id) == city
-            });
-            if repeated {
                 return false;
             }
         }
@@ -1524,6 +1524,7 @@ impl SimWorld {
         self.stepResearch();
         self.stepDemolition();
         self.stepTrade();
+        self.stepPrices();
         self.stepEconomy();
         self.stepSites();
         self.stepCommand();
@@ -1601,6 +1602,9 @@ impl SimWorld {
         }
         for road in &self.roads {
             (road.ends, road.tiles.len(), road.tiles.iter().filter(|t| t.built).count()).hash(&mut hasher);
+        }
+        if !self.prices.areNormal() {
+            self.prices.hash(&mut hasher);
         }
         for site in &self.sites {
             (site.id, site.holder, site.claimant, site.progress, site.post).hash(&mut hasher);
@@ -2008,6 +2012,7 @@ impl SimWorld {
                 self.clearTasks(*owner, units);
                 self.orderTrade(*owner, units, *target);
             }
+            Command::Exchange { owner, building, resource, buy } => self.exchange(*owner, *building, *resource, *buy),
             Command::Settle { owner, units, site } => self.orderSettle(*owner, units, *site),
         }
     }
@@ -2629,6 +2634,7 @@ impl SimWorld {
         if !newlyCompleted.is_empty() {
             for bid in newlyCompleted {
                 self.onBuildingCompleted(bid);
+                self.replaceCommon(bid);
             }
             self.recomputeTerritory();
             self.refreshAllFog();
@@ -2991,7 +2997,7 @@ impl SimWorld {
     }
 
     /// Onde um novo trabalhador de `b` vai trabalhar, longe dos tiles em `claimed`.
-    fn workTileFor(&self, b: &Building, claimed: &[(u32, u32)]) -> (u32, u32) {
+    pub(crate) fn workTileFor(&self, b: &Building, claimed: &[(u32, u32)]) -> (u32, u32) {
         Self::harvestTerrain(&b.kind)
             .and_then(|terrain| {
                 // A mina fica colada na montanha: afasta o posto dela, ou não haveria viagem de volta.
@@ -4238,7 +4244,7 @@ impl SimWorld {
     }
 
     /// Tiles de mata e montanha já ocupados por lenhadores e mineradores do jogador.
-    fn claimedHarvestTiles(&self, owner: PlayerId) -> Vec<(u32, u32)> {
+    pub(crate) fn claimedHarvestTiles(&self, owner: PlayerId) -> Vec<(u32, u32)> {
         self.units
             .iter()
             .filter(|u| u.owner == owner)
@@ -4347,7 +4353,7 @@ impl SimWorld {
     }
 
     /// Busca determinística por uma área quadrada `footprint x footprint` passável perto de `center`.
-    fn findBuildSiteNear(&self, center: (u32, u32), footprint: u32) -> (u32, u32) {
+    pub(crate) fn findBuildSiteNear(&self, center: (u32, u32), footprint: u32) -> (u32, u32) {
         let fits = |tx: u32, ty: u32| -> bool {
             if tx + footprint > self.map.width || ty + footprint > self.map.height {
                 return false;

@@ -1,5 +1,7 @@
 // Formatos que saem de crates/wasm/src/view.rs e comandos que entram em crates/sim/src/command.rs.
 
+/** O que se compra e vende nos mercados. */
+export type Good = "Food" | "Wood" | "Metal";
 export type ResourceKey = "food" | "wood" | "metal" | "wealth" | "knowledge";
 export type Resources = Record<ResourceKey, number>;
 export type UnitClass = "Citizen" | "Infantry" | "Archer" | "Cavalry" | "Siege" | "Naval" | "Air" | "Supply" | "Trade" | "Merchant";
@@ -39,6 +41,8 @@ export interface BuildingDef {
   citySizes: CitySize[];
   /** O Fórum conta como Mercado, e a Academia, como Universidade. */
   worksAs: string | null;
+  /** Construção comum cujo lugar ela ocupa na cidade. */
+  replaces: string | null;
   boosts: string | null; boostPct: number; boostCap: number; producesResource: string | null;
   /** 0 nas que não atiram. */
   attack: number;
@@ -121,6 +125,8 @@ export interface City { id: number; owner: number; name: string; tile: Tile; bui
   size: number; kinds: number;
 }
 /** `city` é a cidade a que a construção pertence, a mais próxima. */
+/** Se dá para construir num lugar. Em `repeated`, `by` é a construção que já está na cidade ou, nas únicas, no império. */
+export interface Placement { state: "free" | "repeated" | "blocked"; by: number | null }
 export interface Quota { city: number | null; owned: number; limit: number }
 /** `victim` falta nos golpes de saves antigos. */
 export interface CombatEvent { tick: number; owner: number; victim: number | null; from: Tile; to: Tile; ranged: boolean; siege: boolean }
@@ -168,6 +174,8 @@ export interface HudInfo {
   production: Record<ResourceKey, Production>;
   /** Só com um mercado em funcionamento selecionado. */
   trade: MarketTrade | null;
+  /** Só com um mercado em funcionamento selecionado: preço de `lot` unidades, em Riqueza; `pct` é o preço em % do normal. */
+  exchange: { lot: number; goods: { resource: Good; pct: number; buy: number; sell: number }[] } | null;
   /** Os bônus de comando de cada tipo de oficial, já com as pesquisas do Castelo. */
   command: Record<string, CommandAura>;
   /** Só das unidades com limite. */
@@ -210,5 +218,6 @@ export type Command =
   | { AdvanceAge: { owner: number; building: number } }
   | { AssignCommand: { owner: number; units: number[] } }
   | { Settle: { owner: number; units: number[]; site: number } }
+  | { Exchange: { owner: number; building: number; resource: Good; buy: boolean } }
   | { Trade: { owner: number; units: number[]; target: number | null } }
   | { SetFormation: { owner: number; units: number[]; formation: Formation } };

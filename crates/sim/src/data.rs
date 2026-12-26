@@ -312,6 +312,10 @@ pub struct BuildingDef {
     /// ponto de encontro automático e para quem procura vaga.
     #[serde(default)]
     pub worksAs: Option<String>,
+    /// Construção comum cujo lugar ela ocupa na cidade: enquanto está lá, mesmo em obras, a cidade não aceita
+    /// outra dessas, e a que já existe dá lugar a ela quando fica pronta.
+    #[serde(default)]
+    pub replaces: Option<String>,
     /// Só dentro do próprio império. Sem isso, vale qualquer lugar fora do território inimigo, com
     /// rendimento menor longe das cidades.
     pub requiresBorder: bool,
@@ -345,7 +349,7 @@ pub struct BuildingDef {
     pub producesResource: Option<ResourceKind>,
     pub baseGatherRate: i32,
     pub maxWorkers: u32,
-    /// Limite máximo desta edificação por cidade controlada (ex.: 1 Mercado, 1 Templo, 1 Universidade). As que
+    /// Quantas cabem em cada cidade (ex.: 1 Mercado, 1 Templo, 1 Universidade). As que
     /// dependem do tamanho da cidade estão em `citySizes`.
     pub maxPerCity: Option<u32>,
     pub attack: i32,
@@ -718,8 +722,9 @@ mod tests {
         assert!(data.techs.iter().all(|t| data.building("grand_library").unwrap().hosts(&t.building)));
         assert!(data.building("supreme_temple").unwrap().hosts("temple"));
         for b in &data.buildings {
-            assert!(b.researchesFor.iter().chain(&b.worksAs).all(|id| data.building(id).is_some()), "{}", b.id);
+            assert!(b.researchesFor.iter().chain(&b.worksAs).chain(&b.replaces).all(|id| data.building(id).is_some()), "{}", b.id);
             assert!(b.isPrincipal || b.empire == EmpireBonus::default(), "{}", b.id);
+            assert!(b.replaces.is_none() || b.isPrincipal, "{}", b.id);
         }
         for nation in &data.nations {
             assert!(nation.buildingNames.keys().all(|id| data.building(id).is_some()), "{}", nation.id);
@@ -805,8 +810,14 @@ mod tests {
         for id in sizes.iter().flat_map(|s| s.limits.keys()) {
             assert!(data.building(id).is_some_and(|b| b.maxPerCity.is_none()), "{id}");
         }
-        assert_eq!(data.building("market").unwrap().maxPerCity, Some(1));
-        assert_eq!(data.building("temple").unwrap().maxPerCity, Some(1));
-        assert_eq!(data.building("library").unwrap().maxPerCity, Some(1));
+        // Só se repetem numa cidade as que dependem do tamanho dela e as militares; as principais são únicas no império.
+        let repeatable: Vec<_> = data
+            .buildings
+            .iter()
+            .filter(|b| b.maxPerCity.is_none() && !b.isPrincipal && !b.isCityCenter && !b.byMerchant && !b.isWonder)
+            .map(|b| b.id.as_str())
+            .collect();
+        assert_eq!(repeatable, ["farm", "lumber_camp", "mine", "barracks", "stable", "siege_workshop", "dock", "tower"]);
+        assert!(data.buildings.iter().all(|b| b.maxPerCity.is_none_or(|n| n == 1)));
     }
 }

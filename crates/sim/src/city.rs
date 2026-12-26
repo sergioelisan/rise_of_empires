@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::command::{CityId, PlayerId};
+use crate::command::{BuildingId, CityId, PlayerId};
 use crate::data::CitySize;
 use crate::sites::TRADING_POST;
 use crate::territory::City;
@@ -25,7 +25,47 @@ impl CityQuota {
     }
 }
 
+/// O que acontece ao tentar pôr uma construção num lugar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Placement {
+    Free,
+    /// O lugar serve, mas a cidade já tem quantas pode do tipo, ou o império, nas que são únicas. `by` é uma
+    /// delas ou a principal que ocupa o lugar delas.
+    Repeated { by: Option<BuildingId> },
+    Blocked,
+}
+
 impl SimWorld {
+    pub fn placementAt(&self, owner: PlayerId, kind: &str, tile: (u32, u32), wonderId: Option<&str>) -> Placement {
+        if self.canPlaceBuilding(owner, kind, tile, wonderId) {
+            return Placement::Free;
+        }
+        let Some(def) = self.data.building(kind).filter(|_| self.allowsBuilding(owner, kind, tile, wonderId, false)) else {
+            return Placement::Blocked;
+        };
+        let here = self.nearestCity(owner, (tile.0 + def.footprint / 2, tile.1 + def.footprint / 2)).map(|c| c.id);
+        let same = || {
+            self.buildings
+                .iter()
+                .find(|b| b.kind == kind && if def.isPrincipal { b.owner == owner && !b.disabled } else { self.belongsTo(b, owner, here) })
+        };
+        Placement::Repeated { by: self.occupant(owner, here, kind).or_else(same).map(|b| b.id) }
+    }
+
+    /// A construção principal que ocupa, pronta ou em obras, o lugar das do tipo `kind` na cidade.
+    fn occupant(&self, owner: PlayerId, city: Option<CityId>, kind: &str) -> Option<&Building> {
+        self.buildings.iter().find(|b| {
+            self.data.building(&b.kind).is_some_and(|d| d.replaces.as_deref() == Some(kind)) && self.belongsTo(b, owner, city)
+        })
+    }
+
+    /// As construções comuns da mesma cidade que dão lugar à principal `b`.
+    pub(crate) fn replacedBy(&self, b: &Building) -> Vec<BuildingId> {
+        let Some(common) = self.data.building(&b.kind).and_then(|d| d.replaces.as_deref()) else { return Vec::new() };
+        let city = self.nearestCity(b.owner, b.centerTile()).map(|c| c.id);
+        self.buildings.iter().filter(|x| x.kind == common && self.belongsTo(x, b.owner, city)).map(|x| x.id).collect()
+    }
+
     /// Os tamanhos de cidade, do menor ao maior.
     fn citySizes(&self) -> &[CitySize] {
         self.data.buildings.iter().find(|b| b.isCityCenter).map_or(&[], |b| &b.citySizes)
@@ -46,7 +86,7 @@ impl SimWorld {
         kinds.len() as u32
     }
 
-    /// Quanto a cidade tem e sustenta de um tipo de construção, se ele depender do tamanho dela.
+    /// Quanto a cidade tem e sustenta de um tipo de construção, se houver limite para ele em cada cidade.
     pub fn cityQuota(&self, city: &City, kind: &str) -> Option<CityQuota> {
         self.quotaOf(city.owner, Some(city), kind)
     }
@@ -58,10 +98,12 @@ impl SimWorld {
     }
 
     fn quotaOf(&self, owner: PlayerId, city: Option<&City>, kind: &str) -> Option<CityQuota> {
-        let limit = *self.citySizes().get(city.map_or(0, |c| c.size))?.limits.get(kind)?;
+        let sized = self.citySizes().get(city.map_or(0, |c| c.size)).and_then(|s| s.limits.get(kind)).copied();
+        let limit = sized.or(self.data.building(kind)?.maxPerCity)?;
         let id = city.map(|c| c.id);
-        let owned = self.buildings.iter().filter(|b| b.kind == kind && self.belongsTo(b, owner, id)).count();
-        Some(CityQuota { owned: owned as u32, limit })
+        let owned = self.buildings.iter().filter(|b| b.kind == kind && self.belongsTo(b, owner, id)).count() as u32;
+        // Com o lugar ocupado pela principal, fica só com o que já tem.
+        Some(CityQuota { owned, limit: if self.occupant(owner, id, kind).is_some() { owned } else { limit } })
     }
 
     /// Soma do que as cidades do império sustentam, e se alguma ainda tem lugar.
@@ -99,7 +141,7 @@ impl SimWorld {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::command::{BuildingId, Command};
+    use crate::command::Command;
     use crate::data::{GameData, ResourceBundle};
     use crate::map::{MapGrid, TerrainType};
     use crate::save::{deserializeWorld, serializeWorld};
@@ -215,6 +257,43 @@ mod tests {
         assert!(!world.canPlaceBuilding(ME, "farm", extra, None));
         world.removeBuildings(&farms[2..3]);
         assert!(world.canPlaceBuilding(ME, "farm", extra, None), "abaixo do limite, volta a poder");
+    }
+
+    #[test]
+    fn repeatedBuildingsAreToldApartFromBadPlaces() {
+        let mut world = richMatch();
+        let (x, y) = world.cities[0].centerTile;
+        let at = |w: &SimWorld, kind: &str, tile| w.placementAt(ME, kind, tile, None);
+        let spot = (x - 8, y - 7);
+        assert_eq!(at(&world, "mill", spot), Placement::Free);
+        world.spawnCompletedBuilding(ME, "mill", (x + 5, y - 7), None).unwrap();
+        let mill = world.buildings.last().unwrap().id;
+        assert_eq!(at(&world, "mill", spot), Placement::Repeated { by: Some(mill) });
+        assert!(!world.canPlaceBuilding(ME, "mill", spot, None), "continua proibida");
+        assert_eq!(at(&world, "mill", (x, y)), Placement::Blocked, "em cima do centro");
+
+        // Com outra cidade, cada uma tem a sua: a vaga de uma não serve à outra.
+        world.spawnCompletedBuilding(ME, "city_center", (x + 30, y), None).unwrap();
+        world.recomputeTerritory();
+        world.players[0].age = 3;
+        let there = (x + 34, y + 4);
+        for kind in ["mill", "sawmill", "foundry", "market", "temple", "archive", "library", "castle", "airfield"] {
+            let mut world = world.clone();
+            world.buildings.retain(|b| b.kind != kind || b.owner != ME);
+            assert_eq!(at(&world, kind, spot), Placement::Free, "{kind}");
+            let first = world.spawnCompletedBuilding(ME, kind, (x - 8, y + 6), None).unwrap();
+            assert_eq!(at(&world, kind, spot), Placement::Repeated { by: Some(first) }, "{kind}");
+            assert_eq!(at(&world, kind, there), Placement::Free, "{kind}");
+            assert_eq!(world.empireQuota(ME, kind), Some((2, true)), "{kind}");
+        }
+        for kind in ["barracks", "stable", "siege_workshop", "tower"] {
+            let mut world = world.clone();
+            world.spawnCompletedBuilding(ME, kind, (x - 8, y + 6), None).unwrap();
+            assert_eq!(at(&world, kind, spot), Placement::Free, "{kind}: militares se repetem");
+        }
+
+        world.players[0].resources.wood = 0;
+        assert_eq!(at(&world, "mill", spot), Placement::Blocked, "sem recursos");
     }
 
     #[test]

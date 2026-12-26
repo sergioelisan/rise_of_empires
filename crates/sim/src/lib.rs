@@ -11,6 +11,7 @@ pub mod city;
 pub mod combat;
 pub mod command;
 pub mod data;
+pub mod exchange;
 pub mod formation;
 pub mod map;
 pub mod mapgen;
@@ -36,13 +37,14 @@ pub mod world;
 
 pub use ai::AiDifficulty;
 pub use campaign::{CampaignProvince, CampaignState, ProvinceBonus};
-pub use city::CityQuota;
+pub use city::{CityQuota, Placement};
 pub use combat::{CombatEvent, Stance};
 pub use command::{BuildingId, CityId, Command, PlayerId, SiteId, UnitId};
 pub use data::{
     AgeDef, BuildingDef, CitySize, CommandAura, EmpireBonus, FormationKind, GameData, MovementDomain, NationDef, ResourceBundle,
     ResourceKind, TechBranch, TechDef, TechEffect, UnitClass, UnitDef, WonderDef,
 };
+pub use exchange::{Prices, Quote};
 pub use map::{Climate, MapGrid, MapSite, SiteKind, TerrainType};
 pub use mapgen::{Level, MapKind, MapOptions, MapPlan, MapSize, capitalAnchors, startSites};
 pub use math::{Fx, Vec2Fx, fxFromHundredths};

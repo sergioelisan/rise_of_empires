@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::combat::Stance;
-use crate::data::FormationKind;
+use crate::data::{FormationKind, ResourceKind};
 use crate::math::Vec2Fx;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -103,6 +103,9 @@ pub enum Command {
     /// Põe carruagens de comércio de volta na rota ou, com `target`, manda-as a esse mercado agora; depois
     /// elas seguem para os outros. Qualquer ordem de marcha as tira da rota.
     Trade { owner: PlayerId, units: Vec<UnitId>, target: Option<BuildingId> },
+    /// Compra (ou vende, com `buy: false`) um lote de Alimento, Madeira ou Ferro por Riqueza, num Mercado ou no
+    /// Fórum. Sem o bastante para pagar o preço da hora, não faz nada.
+    Exchange { owner: PlayerId, building: BuildingId, resource: ResourceKind, buy: bool },
     /// Manda os Mercadores de `units` explorarem um recurso exclusivo ou se assentarem numa cidade
     /// independente. As tropas do grupo vão junto e, se a cidade tiver defensores, os atacam.
     Settle { owner: PlayerId, units: Vec<UnitId>, site: SiteId },

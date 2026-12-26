@@ -1,7 +1,8 @@
 //! Conversão do estado da simulação para o cliente. Floats aparecem só aqui, na saída.
 
+use roeSim::exchange::LOT;
 use roeSim::{
-    AiDifficulty, BuildingId, CampaignState, Command, FogState, Fx, GameData, MapGrid, MapKind, MapSize, MarketTrade, PlayerId,
+    AiDifficulty, BuildingId, CampaignState, Command, FogState, Fx, GameData, MapGrid, MapKind, MapSize, MarketTrade, Placement, PlayerId,
     ResourceKind, SimWorld, SiteId, SiteKind, TerrainType, Vec2Fx, Unit, UnitOrder,
 };
 use roeSim::sites::{POST_TICKS, TOWN_TICKS};
@@ -260,6 +261,11 @@ pub fn hud(w: &SimWorld, player: PlayerId, library: Option<BuildingId>) -> Value
         "production": production(w, player),
         // Só com um mercado em funcionamento selecionado.
         "trade": library.and_then(|b| w.marketTrade(b)).map(|t| trade(&t)),
+        // Idem: o que um lote de cada recurso custa e rende agora.
+        "exchange": library.filter(|&b| w.canExchangeAt(player, b)).map(|_| json!({
+            "lot": LOT,
+            "goods": w.quotes().map(|q| json!({ "resource": q.resource, "pct": q.pct, "buy": q.buy, "sell": q.sell })),
+        })),
         "command": w.data.units.iter().filter_map(|u| {
             Some((u.id.clone(), json!(w.player(player)?.commandAura(&w.data, &u.id)?)))
         }).collect::<serde_json::Map<_, _>>(),
@@ -292,6 +298,16 @@ pub fn hud(w: &SimWorld, player: PlayerId, library: Option<BuildingId>) -> Value
 /// A cidade a que uma construção pertenceria em `center`, quantas do tipo ela tem e quantas sustenta.
 pub fn quota(w: &SimWorld, player: PlayerId, kind: &str, center: (u32, u32)) -> Value {
     w.quotaAt(player, kind, center).map_or(Value::Null, |(city, q)| json!({ "city": city, "owned": q.owned, "limit": q.limit }))
+}
+
+/// `free`, `repeated` ou `blocked`; `by`, só em `repeated`, é a construção que já está lá.
+pub fn placement(w: &SimWorld, player: PlayerId, kind: &str, tile: (u32, u32), wonder: Option<&str>) -> Value {
+    let (state, by) = match w.placementAt(player, kind, tile, wonder) {
+        Placement::Free => ("free", None),
+        Placement::Repeated { by } => ("repeated", by),
+        Placement::Blocked => ("blocked", None),
+    };
+    json!({ "state": state, "by": by })
 }
 
 pub fn campaign(c: &CampaignState) -> Value {
