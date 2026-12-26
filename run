@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Abre o jogo. Uso: ./run.sh [dev|release|phone]
+# Abre o jogo. Uso: ./run [dev|release|phone]
 #   dev      hot reload de TypeScript, Rust e RON (padrão)
 #   release  build de produção otimizado
 #   phone    versão para celular, servida na rede local (mostra o endereço para abrir no aparelho)
-# As variáveis ROE_* funcionam nos dois modos: ROE_QUICKSTART=1 ./run.sh release
+# As variáveis ROE_* funcionam nos dois modos: ROE_QUICKSTART=1 ./run release
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/web"
 
@@ -13,7 +13,7 @@ case "$mode" in
   release) script=start ;;
   phone) script=phone ;;
   *)
-    echo "Uso: ./run.sh [dev|release|phone]" >&2
+    echo "Uso: ./run [dev|release|phone]" >&2
     exit 2
     ;;
 esac

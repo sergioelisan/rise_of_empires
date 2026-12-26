@@ -39,9 +39,9 @@ RTS histórico original com simulação em **Rust (WebAssembly)** e apresentaç�
 Requisitos: Rust (edition 2024) com o alvo WebAssembly (`rustup target add wasm32-unknown-unknown`) e Node.js 22+.
 
 ```bash
-./run.sh            # modo dev, com hot reload
-./run.sh release    # build de produção
-./run.sh phone      # versão para celular, na rede local
+./run               # modo dev, com hot reload
+./run release       # build de produção
+./run phone         # versão para celular, na rede local
 ```
 
 O script instala as dependências do npm quando preciso. Os comandos por trás dele, e os demais:
@@ -121,7 +121,7 @@ gh workflow run installers.yml -f tag=v0.4.0
 A mesma versão web roda no navegador do celular, deitado ou em pé, com controles por toque, e se instala pela web: não passa pela App Store.
 
 ```bash
-./run.sh phone                  # compila e serve na rede local; abra no celular o endereço "Network"
+./run phone                     # compila e serve na rede local; abra no celular o endereço "Network"
 cd web && npm run build:phone   # só compila, em web/dist-phone
 cd web && npm run publish:phone # compila e publica em https://sergioelisan.github.io/rise_of_empires/
 ```
