@@ -74,6 +74,7 @@
       "packageName": "rise-of-empires",
       "artifactName": "rise-of-empires_${version}_${arch}.deb"
     },
+    "publish": null,
     "artifactName": "rise-of-empires-${version}-${os}-${arch}.${ext}",
     "icon": "../packaging/icon.png",
     "toolsets": {
